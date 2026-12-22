@@ -1,5 +1,6 @@
 import { createEffect, onMount, onCleanup, type Component } from 'solid-js'
 import { micromark } from 'micromark'
+import { thematicBreak } from 'micromark-core-commonmark'
 import { gfm, gfmHtml } from 'micromark-extension-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import { rehype } from 'rehype'
@@ -217,7 +218,8 @@ export const MarkdownText: Component<MarkdownTextProps> = (props) => {
     const render = () => {
         if (!containerRef) return
         const raw = micromark(props.content || '', {
-            extensions: [gfm(), inlineFormatting()],
+            // Give a divider priority over a Setext underline after prose.
+            extensions: [gfm(), inlineFormatting(), { flow: { 45: thematicBreak } }],
             htmlExtensions: [gfmHtml(), inlineFormattingHtml()],
         })
         // rehype-highlight operates on HAST; we feed it the parsed HTML and
