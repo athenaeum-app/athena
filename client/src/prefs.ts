@@ -142,7 +142,7 @@ export interface Prefs {
     // A URL that cannot be replaced without breaking syntax (a `[label](url)`
     // destination) still gets its card in the stack below.
     inlineLinkPreviews: boolean
-    // How many inline cards may share one row when links sit back to back.
+    // Row limit for Galleries and consecutive inline link previews.
     // Clamped to 1 through 4 on load: past four the cards are narrower than
     // their own titles in a feed column.
     inlineLinkPreviewsPerRow: number

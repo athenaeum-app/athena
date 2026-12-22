@@ -1,13 +1,12 @@
+import { readFileSync } from 'node:fs'
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 
 // Video attachments preview like images: the moment body shows a player rather
 // than a download chip, and opening one hands the Lightbox every video in that
 // block so you can move between them.
 //
-// The uploads here are not real media. The bytes are never decoded by anything
-// under test. What matters is the file *name*, since that is what the server
-// resolves a MIME type from, and the MIME type is what decides how the client
-// renders it.
+// The server resolves video types from filenames. Gallery sizing needs a
+// decoded image, so those uploads use the client logo.
 
 async function signIn(page: Page): Promise<void> {
     const setup = (await (await page.request.get('/api/v1/setup')).json()) as { needs_setup: boolean }
@@ -20,7 +19,13 @@ async function signIn(page: Page): Promise<void> {
 
 async function upload(req: APIRequestContext, name: string, mimeType: string): Promise<string> {
     const res = await req.post('/api/v1/assets', {
-        multipart: { file: { name, mimeType, buffer: Buffer.from('not real media, and never decoded') } },
+        multipart: {
+            file: {
+                name,
+                mimeType,
+                buffer: mimeType === 'image/png' ? readFileSync('public/logo.png') : Buffer.from('video placeholder'),
+            },
+        },
     })
     if (!res.ok()) throw new Error(`upload ${name} -> ${res.status()} ${await res.text()}`)
     return ((await res.json()) as { id: string }).id
@@ -108,3 +113,49 @@ test.describe('video previews', () => {
         await expect(card.getByRole('button', { name: 'Expand' })).toHaveCount(0)
     })
 })
+
+for (const mobile of [false, true]) {
+    test.describe(mobile ? 'phone Gallery' : 'desktop Gallery', () => {
+        test.use({
+            viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+            hasTouch: mobile,
+        })
+
+        test('wraps images after prose with inline link previews off', async ({ page }, testInfo) => {
+            await signIn(page)
+            const request = page.request
+            const title = mobile ? 'Phone media' : 'Desktop media'
+            const archive = await post<{ id: string }>(request, '/api/v1/archives', { name: title })
+            const image = await upload(request, 'shot.png', 'image/png')
+            const first = await upload(request, 'run.mp4', 'video/mp4')
+            const second = await upload(request, 'sandbox.mp4', 'video/mp4')
+            const content = [
+                'First run', `[run.mp4](/api/v1/assets/${first})`, '---',
+                'Second run', '---', `[sandbox.mp4](/api/v1/assets/${second})`,
+                'Wand: ' + 'A'.repeat(90), ...Array(4).fill(`![shot](/api/v1/assets/${image})`),
+            ].join('\n')
+            await post(request, '/api/v1/moments', { archive_id: archive.id, title, content, tag_ids: [] })
+            const columns = mobile ? 2 : 3
+            await page.addInitScript(count => localStorage.setItem('athena-prefs', JSON.stringify({
+                inlineLinkPreviews: false, inlineLinkPreviewsPerRow: count, videosPerRow: 2,
+            })), columns)
+            await page.goto('/')
+            if (mobile) {
+                await page.getByRole('heading', { name: title }).click()
+                await expect(page.getByTitle('Edit this moment')).toBeVisible()
+            }
+            const body = page.locator('div').filter({ has: page.getByText('First run', { exact: true }) })
+                .filter({ has: page.locator('video') }).last()
+            await expect(body.locator('video')).toHaveCount(2)
+            const gallery = body.locator('.md-gallery')
+            await expect(gallery.locator('img')).toHaveCount(4)
+            await gallery.scrollIntoViewIfNeeded()
+            const rows = await gallery.evaluate(element => {
+                const tops = Array.from(element.children, child => child.getBoundingClientRect().top)
+                return { first: tops.filter(top => top === tops[0]).length, overflow: element.scrollWidth - element.clientWidth }
+            })
+            expect(rows).toEqual({ first: columns, overflow: 0 })
+            await page.screenshot({ path: testInfo.outputPath('gallery.png') })
+        })
+    })
+}

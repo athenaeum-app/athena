@@ -225,9 +225,9 @@ _Avoid_: detail modal, moment viewer, preview modal.
 ## Images
 
 **Gallery**:
-A run of consecutive image embeds in a Moment's body, rendered as one swipeable
-inline group instead of stacked images. The run is broken by intervening text or
-a `---` thematic break; each break starts a new Gallery (or a standalone image).
+A run of consecutive image embeds in a Moment's body, sized to fit the
+Cards Per Row setting and wrapped onto additional rows as needed. Intervening
+text or a `---` thematic break starts a new Gallery (or a standalone image).
 _Avoid_: carousel, slideshow, grid.
 
 **Lightbox**:

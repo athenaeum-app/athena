@@ -10,6 +10,7 @@ import gdscript from '@exercism/highlightjs-gdscript'
 import 'highlight.js/styles/atom-one-dark.css'
 import { openLightbox, downloadHref } from '../lightbox'
 import { inlineFormatting, inlineFormattingHtml } from '../markdownFormatting'
+import { prefs } from '../prefs'
 import { copyText } from '../clipboard'
 
 // An image-only block is a <p> whose meaningful content is just image(s), the
@@ -28,10 +29,27 @@ function isImageBlock(el: Element): boolean {
     return true
 }
 
-// Group runs of consecutive image-only blocks (2+ images) into a horizontal
-// scroll-snap gallery. Single images are left inline. Runs never cross an <hr>
-// or any prose block.
+// A single newline keeps an image and the prose above it in one paragraph.
+// Separate image-only lines so those images can join the next Gallery too.
 function groupGalleries(container: HTMLElement): void {
+    for (const paragraph of container.querySelectorAll(':scope > p')) {
+        if (!paragraph.querySelector('br') || !paragraph.querySelector('img') || isImageBlock(paragraph)) continue
+        const lines = [document.createElement('p')]
+        for (const node of Array.from(paragraph.childNodes)) {
+            if (node.nodeName === 'BR') lines.push(document.createElement('p'))
+            else lines[lines.length - 1].appendChild(node)
+        }
+        const blocks: HTMLElement[] = []
+        for (const line of lines) {
+            const previous = blocks.at(-1)
+            if (previous && !isImageBlock(previous) && !isImageBlock(line)) {
+                previous.append(document.createElement('br'), ...Array.from(line.childNodes))
+            } else {
+                blocks.push(line)
+            }
+        }
+        paragraph.replaceWith(...blocks)
+    }
     let run: Element[] = []
     const flush = () => {
         if (run.length > 0) {
@@ -39,6 +57,7 @@ function groupGalleries(container: HTMLElement): void {
             if (imgs.length >= 2) {
                 const gallery = document.createElement('div')
                 gallery.className = 'md-gallery'
+                gallery.style.setProperty('--image-count', String(imgs.length))
                 imgs.forEach((im) => {
                     const item = document.createElement('div')
                     item.className = 'md-gallery-item'
@@ -342,6 +361,7 @@ export const MarkdownText: Component<MarkdownTextProps> = (props) => {
     return (
         <div
             ref={containerRef}
+            style={{ '--cards-per-row': prefs().inlineLinkPreviewsPerRow }}
             class={`prose max-w-none break-words prose-p:my-3 prose-headings:my-2 prose-pre:my-2 [&>*:first-child]:!mt-0 [&>*:last-child]:!mb-0 prose-pre:bg-element-matte prose-pre:p-3 prose-pre:border prose-pre:border-element-accent prose-pre:rounded-lg prose-img:rounded-lg prose-img:border prose-img:border-element-accent prose-a:text-highlight-strongest prose-a:underline prose-strong:text-md-strong prose-code:text-sub prose-code:bg-element-accent prose-code:rounded prose-code:px-1 prose-code:py-0.5 prose-code:before:content-none prose-code:after:content-none ${props.class || ''}`}
         />
     )

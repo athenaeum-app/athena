@@ -637,27 +637,21 @@ input[type='checkbox']:not(.native-checkbox):focus-visible {
 /* Content images are clickable (open the Lightbox). */
 .prose img { cursor: zoom-in; }
 
-/* Auto-grouped image galleries: a horizontal scroll-snap strip. Consecutive
-   content images collapse into this; a `---` or intervening text breaks it. */
 .md-gallery {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(min(var(--image-count), var(--cards-per-row, 2)), minmax(0, 1fr));
     gap: 0.5rem;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
     margin: 0.5rem 0;
-    padding-bottom: 0.25rem;
 }
-.md-gallery-item {
-    flex: 0 0 auto;
-    scroll-snap-align: center;
-    max-width: 100%;
+.md-gallery-item .md-img-download-wrap,
+.md-gallery-item img {
+    display: block;
+    width: 100%;
 }
 .md-gallery-item img {
     margin: 0;
-    height: 18rem;
-    width: auto;
-    max-width: 100%;
-    object-fit: cover;
+    height: auto;
+    object-fit: contain;
     border-radius: 0.5rem;
     border: 1px solid var(--color-element-accent);
 }
@@ -672,6 +666,8 @@ input[type='checkbox']:not(.native-checkbox):focus-visible {
     max-width: 100%;
 }
 .md-img-download {
+    /* The icon's fallback text can be wider than the button while fonts load. */
+    overflow: hidden;
     position: absolute;
     top: 0.5rem;
     right: 0.5rem;

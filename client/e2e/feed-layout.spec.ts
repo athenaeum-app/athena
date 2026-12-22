@@ -34,15 +34,12 @@ async function signIn(page: Page): Promise<void> {
 }
 
 // Every box inside the Moments column that has grown a horizontal scrollbar.
-// Code blocks and image galleries are excluded: both scroll sideways by design
-// (see MarkdownText's copy-button wiring and .md-gallery), and so does the table
-// wrapper. The point of it is that the overflow stops there instead of reaching
-// the column.
+// Code blocks and tables can scroll within their own wrappers.
 async function horizontalScrollers(page: Page): Promise<string[]> {
     return page.evaluate(() => {
         const root = document.querySelector('[data-testid="feed-column"]')
         if (!root) throw new Error('feed column not rendered')
-        const skip = 'pre, .md-gallery, .md-table-wrap'
+        const skip = 'pre, .md-table-wrap'
         const out: string[] = []
         for (const el of [root, ...Array.from(root.querySelectorAll('*'))]) {
             const h = el as HTMLElement

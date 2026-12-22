@@ -728,9 +728,7 @@ const ReadingSection: Component = () => (
                 </label>
 
 
-                {/* Inline link previews. The row-width control only means
-                    anything once the toggle is on, so it stays hidden until
-                    then rather than sitting there inert. */}
+                {/* Galleries use Cards Per Row even when inline link previews are off. */}
                 <div class="bg-element border-element-accent rounded-lg border p-4">
                     <label class="flex items-center justify-between gap-3 cursor-pointer">
                         <div>
@@ -747,20 +745,18 @@ const ReadingSection: Component = () => (
                             class="accent-highlight-strongest h-5 w-5 cursor-pointer"
                         />
                     </label>
-                    <Show when={prefs().inlineLinkPreviews}>
-                        <div class="border-element-accent mt-3 border-t pt-3">
-                            <span class="text-main text-sm font-bold block">Cards Per Row</span>
-                            <span class="text-sub text-xs">
-                                How many previews sit side by side when links are written back to back.
-                            </span>
-                            <RowCountPicker
-                                value={prefs().inlineLinkPreviewsPerRow}
-                                noun="cards"
-                                testid="link-previews-per-row"
-                                onPick={(n) => setPref('inlineLinkPreviewsPerRow', n)}
-                            />
-                        </div>
-                    </Show>
+                    <div class="border-element-accent mt-3 border-t pt-3">
+                        <span class="text-main text-sm font-bold block">Cards Per Row</span>
+                        <span class="text-sub text-xs">
+                            How many previews sit side by side for consecutive images or inline links.
+                        </span>
+                        <RowCountPicker
+                            value={prefs().inlineLinkPreviewsPerRow}
+                            noun="cards"
+                            testid="link-previews-per-row"
+                            onPick={(n) => setPref('inlineLinkPreviewsPerRow', n)}
+                        />
+                    </div>
                 </div>
 
                 {/* Videos per row. No toggle above it: 1 is the full-width
