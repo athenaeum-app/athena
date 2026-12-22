@@ -1,7 +1,6 @@
 import { createSignal, createEffect, For, Show, type Component } from 'solid-js'
 import { api, type Moment, type Archive, type Tag } from '../api'
 import { MomentBody } from './MomentBody'
-import { AttachmentList } from './AttachmentList'
 import { LinkPreviewList } from './LinkPreview'
 import { Modal } from './Modal'
 import { contrastingTextColor } from '../tagColors'
@@ -184,7 +183,6 @@ export const FocusedMomentModal: Component<{
                                                 onOpenDoc={props.onOpenDoc}
                                             />
                                         </div>
-                                        <AttachmentList content={m().content} />
                                         <LinkPreviewList content={m().content} />
                                     </Show>
 

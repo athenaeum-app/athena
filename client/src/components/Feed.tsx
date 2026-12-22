@@ -5,7 +5,6 @@ import { Line } from './Line'
 import { MomentBody, stripEmbedTokens } from './MomentBody'
 import { MarkdownText } from './MarkdownText'
 import { LinkPreviewList } from './LinkPreview'
-import { AttachmentList } from './AttachmentList'
 import { MomentSwiper } from './MomentSwiper'
 import { useUI } from '../ui'
 import { prefs, setPref } from '../prefs'
@@ -345,7 +344,6 @@ export const Feed: Component<FeedProps> = (props) => {
                     onOpenProject={props.onOpenProject}
                     onOpenDoc={props.onOpenDoc}
                 />
-                <AttachmentList content={p.moment.content} />
                 <LinkPreviewList content={p.moment.content} />
             </Show>
 

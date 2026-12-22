@@ -3,7 +3,7 @@ import { excerpt, parse, stripEmbedTokens } from './MomentBody'
 
 const shape = (content: string, inline = true) =>
     parse(content, inline).map((p) =>
-        p.type === 'md' ? `md:${p.text.trim()}` : p.type === 'links' ? `links:${p.urls.join(',')}` : `${p.kind}`,
+        p.type === 'md' ? `md:${p.text.trim()}` : p.type === 'embed' ? p.kind : `${p.type}:${p.urls.join(',')}`,
     )
 
 // The agenda is the one embed whose second segment is a scope rather than an
@@ -203,5 +203,24 @@ describe('stripEmbedTokens', () => {
 describe('excerpt', () => {
     it('flattens tokens and inline formatting to plain text', () => {
         expect(excerpt('::todo:abc123:: ==hot== ++take++ [in red]{color=red}')).toBe('hot take in red')
+    })
+})
+
+describe('attachment positions', () => {
+    const clip = '[clip.mp4](/api/v1/assets/abcdef)'
+    it('groups only consecutive files, independently of link previews', () => {
+        for (const inline of [true, false]) {
+            expect(shape('first\n' + clip + '\n---\nsecond\n' + clip + '\n\n' + clip, inline)).toEqual([
+                'md:first',
+                'attachments:/api/v1/assets/abcdef',
+                'md:---\nsecond',
+                'attachments:/api/v1/assets/abcdef,/api/v1/assets/abcdef',
+            ])
+        }
+    })
+
+    it('leaves images and code examples to Markdown', () => {
+        const content = '!' + clip + '\n~~~\n' + clip + '\n~~~\n`' + clip + '`'
+        expect(shape(content)).toEqual(['md:' + content])
     })
 })

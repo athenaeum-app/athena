@@ -54,7 +54,7 @@ test.describe('video previews', () => {
         await post(req, '/api/v1/moments', {
             archive_id: archive.id,
             title: 'Two clips',
-            content: `[first.mov](/api/v1/assets/${first})\n\n[second.mp4](/api/v1/assets/${second})`,
+            content: `[first.mov](/api/v1/assets/${first})\n---\nBetween clips\n---\n[second.mp4](/api/v1/assets/${second})`,
             tag_ids: [],
         })
 
@@ -68,6 +68,10 @@ test.describe('video previews', () => {
         const players = card.locator('video')
         await expect(players).toHaveCount(2)
         await expect(players.first()).toHaveAttribute('src', `/api/v1/assets/${first}`)
+
+        await expect(card.locator('.prose a')).toHaveCount(0)
+        expect(await card.locator('video, hr, p').evaluateAll(nodes => nodes.map(node => node.tagName)))
+            .toEqual(['VIDEO', 'HR', 'P', 'HR', 'VIDEO'])
 
         // Opening one carries both, in the order they appear in the moment.
         await card.getByRole('button', { name: 'Expand' }).first().click()

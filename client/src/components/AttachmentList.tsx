@@ -4,40 +4,6 @@ import { openLightbox, type LightboxItem } from '../lightbox'
 import { prefs } from '../prefs'
 import { viewportWidth } from '../viewport'
 
-// AttachmentList: scans moment/chat content for non-image asset
-// references and renders them as file chips (type icon + name + size +
-// download) with an inline preview for known types (PDF / audio / video).
-// Images are left to render inline via the markdown pipeline, so they're
-// skipped here to avoid showing twice.
-//
-// Video is the exception to the chip treatment. A video is something you watch,
-// not a file you fetch (the same as an image), so it leads with the player and
-// keeps the name/size/download as a caption underneath, and clicking it opens
-// the Lightbox with every video in the same block, mirroring how an image opens
-// with every image in its block. It can't ride the markdown path images use:
-// `![](…)` renders an <img>, which cannot play a video, and nothing in the
-// content says which assets are videos. Only the asset metadata does, and that
-// is fetched here.
-
-const ASSET_RE = /(!)?\[[^\]]*\]\((\/api\/v1\/assets\/[0-9a-fA-F-]{6,})\)/g
-
-// Returns the unique non-image asset URLs referenced in the content.
-function extractAttachments(content: string): string[] {
-    const seen = new Set<string>()
-    const out: string[] = []
-    let m: RegExpExecArray | null
-    ASSET_RE.lastIndex = 0
-    while ((m = ASSET_RE.exec(content)) !== null) {
-        const isImageSyntax = m[1] === '!'
-        const url = m[2]
-        if (isImageSyntax) continue // rendered inline by markdown already
-        if (seen.has(url)) continue
-        seen.add(url)
-        out.push(url)
-    }
-    return out
-}
-
 const humanSize = (bytes: number): string => {
     if (bytes < 1024) return `${bytes} B`
     const units = ['KB', 'MB', 'GB']
@@ -120,9 +86,7 @@ const iconFor = (mime: string): string => {
     return 'draft'
 }
 
-export const AttachmentList: Component<{ content: string }> = (props) => {
-    const urls = createMemo(() => extractAttachments(props.content || ''))
-
+export function createVideoGroup(urls: () => string[]) {
     // Which of this block's attachments turned out to be videos, so opening one
     // can hand the Lightbox all of them. Attachments resolve their metadata
     // independently and asynchronously, so they report back here as they land;
@@ -141,6 +105,15 @@ export const AttachmentList: Component<{ content: string }> = (props) => {
         openLightbox(ordered, at < 0 ? 0 : at)
     }
 
+    return { videos, registerVideo, openVideo }
+}
+
+export const AttachmentList: Component<{
+    urls: string[]
+    group: ReturnType<typeof createVideoGroup>
+}> = (props) => {
+    const { videos, registerVideo, openVideo } = props.group
+    const urls = () => props.urls
     const affordable = () => Math.max(1, Math.floor(viewportWidth() / TILE_FLOOR_PX))
     const slots = createMemo(() =>
         planVideoSlots(
@@ -221,7 +194,7 @@ const Attachment: Component<{
             <span class="material-symbols-outlined text-highlight text-xl">
                 {isVideo() ? 'video_file' : iconFor(mime())}
             </span>
-            <div class="min-w-[7rem] flex-1">
+            <div class="min-w-[min(7rem,100%)] flex-1">
                 <div class="text-main truncate text-sm font-bold">{name()}</div>
                 <Show when={meta()}>
                     <div class="text-sub text-xs break-words">
@@ -233,9 +206,7 @@ const Attachment: Component<{
                     <div class="text-sub text-xs italic">Attachment unavailable</div>
                 </Show>
             </div>
-            {/* Kept together, so a tile that cannot fit them beside the name
-                drops both onto the next line rather than splitting them. */}
-            <div class="flex shrink-0 items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <Show when={isVideo()}>
                     <button
                         type="button"

@@ -4,6 +4,7 @@ import {
     Show,
     Switch,
     createEffect,
+    createMemo,
     createSignal,
     on,
     onCleanup,
@@ -27,7 +28,7 @@ import { dueMs, projectDeadlines, type ProjectDeadline } from '../projectAgenda'
 import { MarkdownText } from './MarkdownText'
 import { LinkPreviewRow } from './LinkPreview'
 import { CanvasThumbnail } from './CanvasThumbnail'
-import { AttachmentList } from './AttachmentList'
+import { AttachmentList, createVideoGroup } from './AttachmentList'
 import { LinkPreviewList } from './LinkPreview'
 import { findBareUrls } from '../linkPreviews'
 import { stripInlineFormatting } from '../markdownFormatting'
@@ -65,6 +66,7 @@ export type Part =
     | { type: 'md'; text: string }
     // id is the entity's, except on an agenda, where it is the scope.
     | { type: 'embed'; kind: EmbedKind; id: string }
+    | { type: 'attachments'; urls: string[] }
     | { type: 'links'; urls: string[] }
 
 // What an id inside a token may look like. Not a uuid pattern: a legacy moment
@@ -205,6 +207,22 @@ export function parse(content: string, inlineLinks = false): Part[] {
     const code = codeSpans(content)
     const isCode = (at: number) => code.some(([start, end]) => at >= start && at < end)
 
+    // Image syntax stays in Markdown. File labels alone cannot tell us which
+    // uploads need a player, so keep the run together until metadata arrives.
+    const attachment = /\[[^\]\n]*\]\((\/api\/v1\/assets\/[0-9a-fA-F-]{6,})\)/g
+    for (const match of content.matchAll(attachment)) {
+        const prefix = content[match.index - 1]
+        if (prefix === '!' || prefix === '\\' || isCode(match.index)) continue
+        const previous = cuts.at(-1)
+        const end = match.index + match[0].length
+        if (previous?.part.type === 'attachments' && !content.slice(previous.end, match.index).trim()) {
+            previous.part.urls.push(match[1])
+            previous.end = end
+        } else {
+            cuts.push({ start: match.index, end, part: { type: 'attachments', urls: [match[1]] } })
+        }
+    }
+
     TOKEN.lastIndex = 0
     let m: RegExpExecArray | null
     while ((m = TOKEN.exec(content)) !== null) {
@@ -304,7 +322,8 @@ export interface MomentBodyProps {
 }
 
 export const MomentBody: Component<MomentBodyProps> = (props) => {
-    const parts = () => parse(props.content || '', props.inlineLinks ?? prefs().inlineLinkPreviews)
+    const parts = createMemo(() => parse(props.content || '', props.inlineLinks ?? prefs().inlineLinkPreviews))
+    const group = createVideoGroup(() => parts().flatMap(part => part.type === 'attachments' ? part.urls : []))
     return (
         <div class="flex w-full flex-col gap-2">
             <For each={parts()}>
@@ -316,6 +335,9 @@ export const MomentBody: Component<MomentBodyProps> = (props) => {
                                     <MarkdownText content={md().text} class={props.class} />
                                 </Show>
                             )}
+                        </Match>
+                        <Match when={part.type === 'attachments' ? part : null}>
+                            {(run) => <AttachmentList urls={run().urls} group={group} />}
                         </Match>
                         <Match when={part.type === 'links' ? part : null}>
                             {(links) => <LinkPreviewRow urls={links().urls} />}
@@ -937,7 +959,6 @@ const MomentPreview: Component<{
                     onOpenProject={props.onOpenProject}
                     onOpenDoc={props.onOpenDoc}
                 />
-                <AttachmentList content={props.moment.content} />
                 <LinkPreviewList content={props.moment.content} />
             </div>
             <Show when={clipped()}>

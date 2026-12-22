@@ -9,7 +9,6 @@ import { hasPermission } from '../permissions'
 import { useUI } from '../ui'
 import { MomentBody, stripEmbedTokens } from './MomentBody'
 import { LinkPreviewList } from './LinkPreview'
-import { AttachmentList } from './AttachmentList'
 import { Editor, type EditorHandle } from './Editor'
 import { createLongPress } from '../longPress'
 import { copyText } from '../clipboard'
@@ -707,7 +706,6 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                                                         onOpenProject={props.onOpenProject}
                                                         onOpenDoc={props.onOpenDoc}
                                                     />
-                                                    <AttachmentList content={msg.content} />
                                                     <LinkPreviewList content={msg.content} />
                                                     <Show when={wasEdited(msg)}>
                                                         <span class="text-sub/60 ml-1 text-[10px]">(edited)</span>
