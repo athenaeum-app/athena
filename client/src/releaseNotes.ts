@@ -199,6 +199,11 @@ export const RELEASE_NOTES: Record<string, string[]> = {
     '2.36.1': [
         'Daily list tasks now appear under Today in the planner, with a progress meter when a list has two or more items.',
     ],
+    '2.36.2': [
+        'Videos and files now appear where you placed them. Videos Per Row groups consecutive clips.',
+        'Images wrap to fit the moment using Cards Per Row.',
+        'A line of three dashes now separates paragraphs without turning the text above it into a heading.',
+    ],
 }
 
 // Which build this browser last ran. localStorage rather than sessionStorage:
