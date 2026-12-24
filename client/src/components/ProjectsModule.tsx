@@ -558,10 +558,12 @@ export const ProjectsModule: Component<ProjectsModuleProps> = (props) => {
                 data-testid="projects-panel"
                 // relative: BookcaseDrift is an absolutely positioned -z-10
                 // layer, so without a positioned host it resolves against the
-                // Modal's fixed overlay instead, escapes overflow-hidden, and
+                // Modal's fixed overlay instead, escapes the panel, and
                 // paints the shelf texture over the whole viewport above the
                 // scrim. That reads as every panel behind going transparent.
-                class="animate-fade-in text-main relative isolate flex h-full w-full flex-col overflow-hidden"
+                // Page Up can scroll an overflow-hidden panel to reveal the
+                // caret, leaving the header out of reach. Only inner panes scroll.
+                class="animate-fade-in text-main relative isolate flex h-full w-full flex-col overflow-clip"
                 classList={{ 'border-element-accent max-h-[90vh] max-w-[90vw] rounded-xl border shadow-2xl': windowed() }}
                 style={{ 'background-color': 'var(--theme-bg)' }}
                 // Solid surfaces while the texture is on; see index.css.
@@ -3357,11 +3359,7 @@ const DocumentView: Component<
     // Embeds render their own headings inside a card; those are not this
     // document's outline, so they are skipped on the way to the nth one.
     //
-    // Scrolled by hand rather than with scrollIntoView, which moves every
-    // scrollable ancestor until the heading is in view. The panel root is
-    // overflow-hidden, which script can scroll perfectly well and the reader
-    // has no scrollbar to put back, so the outline used to slide the whole
-    // module up under its own clipped edge. Only the column should move.
+    // Keep the heading offset relative to the reading column.
     const scrollToHeading = (index: number) => {
         setOutlineOpen(false)
         const found = [...(readEl?.querySelectorAll('h1, h2, h3, h4, h5, h6') ?? [])].filter((h) => !h.closest('[data-embed-card]'))

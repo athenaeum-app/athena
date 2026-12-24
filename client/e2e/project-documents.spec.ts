@@ -50,6 +50,25 @@ for (const shell of [
     test.describe(`the documents tab (${shell.name})`, () => {
         test.use({ viewport: shell.viewport, hasTouch: shell.hasTouch })
 
+        test('paging while writing keeps the document in place', async ({ page }) => {
+            await signIn(page)
+            const project = `Paging ${shell.name}`
+            await seedProject(page, project)
+            await openDocuments(page, project, shell.mobile)
+            await page.getByTestId('new-document').click()
+            await page.getByTestId('document-body').click()
+            const editor = page.getByPlaceholder('The document.')
+            const body = 'Line of text\n'.repeat(150)
+            await editor.fill(body)
+            await editor.press('Control+End')
+            await editor.press('PageUp')
+            await expect(editor).toBeFocused()
+            expect(await editor.evaluate((textarea: HTMLTextAreaElement) => textarea.selectionStart)).toBeLessThan(body.length)
+            const panel = page.getByTestId('projects-panel')
+            await expect(panel).toHaveJSProperty('scrollTop', 0)
+            await expect(panel).toHaveJSProperty('scrollLeft', 0)
+        })
+
         test('folder, document, edit, delete and undo', async ({ page }) => {
             await signIn(page)
             const project = `Documents ${shell.name}`
