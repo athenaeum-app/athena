@@ -204,6 +204,7 @@ export const RELEASE_NOTES: Record<string, string[]> = {
         'Images wrap to fit the moment using Cards Per Row.',
         'A line of three dashes now separates paragraphs without turning the text above it into a heading.',
     ],
+    '2.36.3': ['Fixed bug breaking layout in documents inside Projects'],
 }
 
 // Which build this browser last ran. localStorage rather than sessionStorage:
