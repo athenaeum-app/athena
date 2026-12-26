@@ -96,10 +96,8 @@ export interface EditorHandle {
 // localStorage as it is typed means the only thing that clears a draft is
 // posting it or discarding it on purpose.
 //
-// Deliberately client-local: a draft is not content until it is posted, and
-// putting it on the server would mean deciding who can see it, what it syncs
-// as, and when it expires, for something whose whole job is to survive a
-// reload.
+// Draft text stays local. Only the IDs of linked assets need to reach the
+// server, so cleanup can distinguish them from abandoned uploads.
 
 interface StoredDraft {
     title: string
@@ -123,9 +121,43 @@ function readDraft(key: string): StoredDraft | null {
     }
 }
 
+let lastDraftAssets: string | undefined
+let pendingDraftSync = Promise.resolve()
+
+// A slow request for a previous edit must never arrive after a discard.
+// Retry from local storage on sign-in and reconnect, including old drafts
+// saved before the server started tracking their assets.
+export function syncDraftAssets(key: string, force = false) {
+    try {
+        const draft = readDraft(key)
+        const text = draft ? `${draft.title} ${draft.content}` : ''
+        const decoded = text.replace(/%([0-9a-f]{2})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+        const matches = decoded.matchAll(/\/api\/v1\/assets\/([\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12})/gi)
+        const ids = [...new Set(Array.from(matches, match => match[1].toLowerCase()))].sort()
+        const signature = ids.join(',')
+        if (!force && signature === lastDraftAssets) return
+        const deviceKey = `athena-draft-device:${key}`
+        let device = localStorage.getItem(deviceKey)
+        if (!device) {
+            if (!ids.length) return
+            const bytes = crypto.getRandomValues(new Uint8Array(16))
+            device = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+            localStorage.setItem(deviceKey, device)
+        }
+        lastDraftAssets = signature
+        const deviceID = device
+        pendingDraftSync = pendingDraftSync.then(() => api.setDraftAssets(deviceID, ids)).catch(() => {
+            lastDraftAssets = undefined
+        })
+    } catch {
+        // Unavailable local storage must not prevent composing or posting.
+    }
+}
+
 function writeDraft(key: string, draft: Omit<StoredDraft, 'savedAt'>): void {
     try {
         localStorage.setItem(draftStorageKey(key), JSON.stringify({ ...draft, savedAt: Date.now() }))
+        syncDraftAssets(key)
     } catch {
         // A full or unavailable quota must not break typing.
     }
@@ -134,6 +166,7 @@ function writeDraft(key: string, draft: Omit<StoredDraft, 'savedAt'>): void {
 export function clearDraft(key: string): void {
     try {
         localStorage.removeItem(draftStorageKey(key))
+        syncDraftAssets(key)
     } catch {
         /* nothing to do */
     }

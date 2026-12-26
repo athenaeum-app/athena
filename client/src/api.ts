@@ -414,11 +414,18 @@ export const api = {
         request<{ events: Event[]; current_version: number }>(`/api/v1/events?since=${since}&limit=${limit}`),
 
     // Settings
+    reviewAssets: (purge = false) =>
+        request<AssetCleanup>('/api/v1/settings/asset-cleanup', { method: purge ? 'POST' : 'GET' }),
     getSettings: () => request<Record<string, string>>('/api/v1/settings'),
     updateSettings: (settings: Record<string, string>) =>
         request('/api/v1/settings', { method: 'PATCH', body: JSON.stringify({ settings }) }),
 
     // Assets
+    setDraftAssets: (device: string, ids: string[]) =>
+        request<void>('/api/v1/draft-assets', {
+            method: 'PUT',
+            body: JSON.stringify({ device_id: device, asset_ids: ids }),
+        }),
     uploadAsset: async (file: File) => {
         const formData = new FormData()
         formData.append('file', file)
@@ -813,6 +820,17 @@ export interface PublicUser {
     id: string
     username: string
     online: boolean
+}
+
+export interface AssetCleanup {
+    grace_days: number
+    unused: number
+    unused_bytes: number
+    eligible: number
+    eligible_bytes: number
+    deleted: number
+    deleted_bytes: number
+    failed: number
 }
 
 export interface BackupSettings {

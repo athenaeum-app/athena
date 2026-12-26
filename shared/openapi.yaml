@@ -559,6 +559,19 @@ components:
         type: string
       description: Map of setting key to setting value.
 
+    AssetCleanup:
+      type: object
+      required: [grace_days, unused, unused_bytes, eligible, eligible_bytes, deleted, deleted_bytes, failed]
+      properties:
+        grace_days: { type: integer, minimum: 1, maximum: 3650 }
+        unused: { type: integer }
+        unused_bytes: { type: integer, format: int64 }
+        eligible: { type: integer }
+        eligible_bytes: { type: integer, format: int64 }
+        deleted: { type: integer }
+        deleted_bytes: { type: integer, format: int64 }
+        failed: { type: integer }
+
     UpdateSettingsRequest:
       type: object
       required: [settings]
@@ -1649,6 +1662,29 @@ paths:
 
   # --- Assets ---
 
+  /draft-assets:
+    put:
+      summary: Replace the signed-in user's local draft asset references for one device
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_id, asset_ids]
+              properties:
+                device_id: { type: string, pattern: '^[0-9a-f]{32}$' }
+                asset_ids:
+                  type: array
+                  items: { type: string, format: uuid }
+      responses:
+        '204':
+          description: References replaced. An empty list releases the draft's assets.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /assets:
     post:
       summary: Upload an asset
@@ -1736,6 +1772,9 @@ paths:
           $ref: '#/components/responses/NotFound'
         '500':
           $ref: '#/components/responses/InternalServerError'
+
+        '409':
+          description: The asset is still in use or cannot safely be removed.
 
   # --- Link previews ---
 
@@ -1859,6 +1898,36 @@ paths:
 
   # --- Settings ---
 
+  /settings/asset-cleanup:
+    get:
+      summary: Review unused assets and start grace periods without deleting assets
+      description: Requires MANAGE_SERVER. Totals use recorded asset sizes.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Current counts and sizes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetCleanup'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      summary: Recheck references and remove eligible assets
+      description: Requires MANAGE_SERVER. Respects the configured grace period.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Remaining unused and eligible totals, removals and failures.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetCleanup'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
   /settings:
     get:
       summary: Get server settings
@@ -1883,7 +1952,8 @@ paths:
       summary: Update server settings
       description: |
         Updates one or more settings. Requires the `MANAGE_SERVER`
-        permission.
+        permission. The asset_grace_days setting accepts a string containing
+        a whole number from 1 to 3650 and defaults to 7.
       security:
         - cookieAuth: []
       requestBody:

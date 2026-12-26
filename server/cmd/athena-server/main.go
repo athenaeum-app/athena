@@ -76,6 +76,7 @@ func runServer() {
 
 	// Start the HTTP server
 	server := api.NewServer(cfg)
+	server.StartAssetCleanup()
 
 	addr := ":" + cfg.Port
 	fmt.Printf("Athena server starting on %s\n", addr)

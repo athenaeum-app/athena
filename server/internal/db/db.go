@@ -39,6 +39,9 @@ func Open(path string) error {
 		return fmt.Errorf("run migrations: %w", err)
 	}
 
+	if err := installAssetHooks(); err != nil {
+		return fmt.Errorf("install asset hooks: %w", err)
+	}
 	log.Println("Database opened and migrated")
 	return nil
 }

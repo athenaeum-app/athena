@@ -38,9 +38,19 @@ _Avoid_: label, category, topic.
 
 **Asset**:
 A file (image, video, PDF, audio) uploaded to the server and referenced by URL
-within moment content. Tracked by an `assets` row; stored on local disk under an
+in library content. Tracked by an `assets` row; stored on local disk under an
 opaque UUID filename.
 _Avoid_: attachment, file, upload, media.
+
+**Asset cleanup**:
+The server checks for unused assets at startup, daily and on admin review.
+The grace period (7 days by default) begins at the first check that finds no
+live reference. A new reference cancels the timer. Saved document versions
+and synced draft asset IDs count, while deleted moments and chat messages
+do not. Each device sends only asset IDs for its local moment draft. A device
+that never reconnects can leave assets protected indefinitely. Eligible assets have
+been unused for the entire grace period. Cleanup permanently removes them
+from disk and the database. Database backups do not contain asset bytes.
 
 **Tag graph**:
 Whole-library counts of how often each tag is used, how often each pair of tags

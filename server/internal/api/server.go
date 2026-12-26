@@ -215,6 +215,7 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/chat/{id}", auth.RequireAuth(http.HandlerFunc(s.handleDeleteChatMessage)))
 
 	// Assets
+	s.mux.Handle("PUT /api/v1/draft-assets", auth.RequireAuth(http.HandlerFunc(s.handleDraftAssets)))
 	s.mux.Handle("POST /api/v1/assets", auth.RequirePermission(permissions.UploadAsset)(http.HandlerFunc(s.handleUploadAsset)))
 	s.mux.Handle("GET /api/v1/assets/{id}/meta", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleGetAssetMeta)))
 	s.mux.Handle("GET /api/v1/assets/{id}", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleGetAsset)))
@@ -230,6 +231,8 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/audit-log", auth.RequirePermission(permissions.ViewAuditLog)(http.HandlerFunc(s.handleGetAuditLog)))
 
 	// Settings
+	s.mux.Handle("GET /api/v1/settings/asset-cleanup", auth.RequirePermission(permissions.ManageServer)(http.HandlerFunc(s.handleAssetCleanup)))
+	s.mux.Handle("POST /api/v1/settings/asset-cleanup", auth.RequirePermission(permissions.ManageServer)(http.HandlerFunc(s.handleAssetCleanup)))
 	s.mux.Handle("GET /api/v1/settings", auth.RequireAuth(http.HandlerFunc(s.handleGetSettings)))
 	s.mux.Handle("PATCH /api/v1/settings", auth.RequirePermission(permissions.ManageServer)(http.HandlerFunc(s.handleUpdateSettings)))
 

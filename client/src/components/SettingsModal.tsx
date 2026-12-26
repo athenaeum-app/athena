@@ -46,7 +46,7 @@ import {
     LOOK_FONTS,
 } from '../looks'
 import { TAG_COLOR_PRESETS, randomTagColor, type TagColorPreset } from '../tagColors'
-import { api, type ServerStats, type Backup, type BackupSettings } from '../api'
+import { api, type ServerStats, type Backup, type BackupSettings, type AssetCleanup } from '../api'
 import { formatDateTime } from '../format'
 import { hasPermission, PERM } from '../permissions'
 import {
@@ -1966,6 +1966,11 @@ function formatUptime(seconds: number): string {
 
 const ServerTab: Component = () => {
     const ui = useUI()
+    const [report, setReport] = createSignal<AssetCleanup>()
+    const [days, setDays] = createSignal('')
+    const [busy, setBusy] = createSignal(false)
+    const valid = () => /^\d+$/.test(days()) && Number(days()) >= 1 && Number(days()) <= 3650
+    const changed = () => Number(days()) !== report()?.grace_days
     const [stats, setStats] = createSignal<ServerStats | null>(null)
     const [loading, setLoading] = createSignal(true)
 
@@ -1979,13 +1984,41 @@ const ServerTab: Component = () => {
             setLoading(false)
         }
     }
-    onMount(refresh)
+    const review = async (action: 'refresh' | 'save' | 'cleanup') => {
+        if (busy()) return
+        setBusy(true)
+        try {
+            if (action === 'cleanup' && !(await ui.confirm({
+                title: 'Remove eligible assets?',
+                message: 'Athena will check the library again and permanently delete all eligible assets. Database backups cannot restore them.',
+                confirmLabel: 'Run cleanup',
+                danger: true,
+            }))) return
+            if (action === 'save') await api.updateSettings({ asset_grace_days: days() })
+            const result = await api.reviewAssets(action === 'cleanup')
+            setReport(result)
+            setDays(String(result.grace_days))
+            if (action === 'save') ui.toast('Grace period saved', 'success')
+            if (action === 'cleanup') {
+                const summary = `Removed ${result.deleted} assets (${formatBytes(result.deleted_bytes)}).`
+                if (result.failed) ui.toast(`${summary} ${result.failed} failed and will be retried.`, 'error')
+                else ui.toast(summary, 'success')
+            }
+            await refresh()
+        } catch (error: any) {
+            setReport(undefined)
+            ui.toast(error.message || 'Could not review assets', 'error')
+        } finally {
+            setBusy(false)
+        }
+    }
+    onMount(() => review('refresh'))
 
     return (
         <div class="space-y-6">
             <div class="flex items-center justify-between">
                 <h3 class="text-main font-serif text-base font-semibold">Server Statistics</h3>
-                <button onClick={refresh} class="text-sub hover:text-highlight-strongest text-xs font-bold hover:cursor-pointer">
+                <button disabled={busy()} onClick={() => review('refresh')} class="text-sub hover:text-highlight-strongest text-xs font-bold hover:cursor-pointer">
                     <span class="material-symbols-outlined text-sm align-middle">refresh</span> Refresh
                 </button>
             </div>
@@ -2021,6 +2054,37 @@ const ServerTab: Component = () => {
                     )}
                 </Show>
             </Show>
+            <section class="space-y-3">
+                <h3 class="text-main font-serif text-base font-semibold">Asset cleanup</h3>
+                <Show when={report()} fallback={<p class="text-sub text-sm">{busy() ? 'Checking assets...' : 'Asset review unavailable. Refresh to retry.'}</p>}>
+                    {(summary) => <>
+                        <div class="grid grid-cols-2 gap-3">
+                            <Stat label="Unused" value={`${summary().unused} · ${formatBytes(summary().unused_bytes)}`} />
+                            <Stat label="Eligible now" value={`${summary().eligible} · ${formatBytes(summary().eligible_bytes)}`} />
+                        </div>
+                        <p class="text-sub text-sm">
+                            Athena checks at startup and daily. The grace period begins when a check first finds an asset unused.
+                            Linking it again resets the timer. Deleted moments and messages no longer count.
+                        </p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <label class="text-main flex items-center gap-2 text-sm">
+                                Grace period (days)
+                                <input type="number" min="1" max="3650" value={days()} disabled={busy()}
+                                    onInput={event => setDays(event.currentTarget.value)}
+                                    class="bg-element border-element-accent w-20 rounded-lg border px-2 py-2" />
+                            </label>
+                            <button disabled={busy() || !valid() || !changed()} onClick={() => review('save')}
+                                class="bg-highlight-strongest rounded-lg px-4 py-2 text-sm font-bold text-white disabled:opacity-50">Save</button>
+                        </div>
+                        <Show when={!valid()}><p class="text-danger text-sm">Enter a whole number from 1 to 3650.</p></Show>
+                        <div class="flex flex-wrap items-center justify-between gap-3">
+                            <p class="text-sub text-xs">Cleanup is permanent. Database backups do not include assets.</p>
+                            <button disabled={busy() || changed() || !valid() || !summary().eligible} onClick={() => review('cleanup')}
+                                class="text-danger border-danger rounded-lg border px-4 py-2 text-sm font-bold disabled:opacity-50">Run cleanup</button>
+                        </div>
+                    </>}
+                </Show>
+            </section>
         </div>
     )
 }

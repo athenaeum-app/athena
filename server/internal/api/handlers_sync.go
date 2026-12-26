@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,9 +13,27 @@ import (
 	"github.com/athenaeum-app/athena/server/internal/permissions"
 	"github.com/athenaeum-app/athena/server/internal/previews"
 	"github.com/athenaeum-app/athena/server/internal/sync"
+	"github.com/google/uuid"
 )
 
 // --- Assets ---
+
+func (s *Server) handleDraftAssets(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		DeviceID string   `json:"device_id"`
+		AssetIDs []string `json:"asset_ids"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if decodeJSON(r, &request) != nil || request.AssetIDs == nil || len(request.DeviceID) != 32 || uuid.Validate(request.DeviceID) != nil {
+		writeError(w, http.StatusBadRequest, "invalid draft asset list")
+		return
+	}
+	if err := domain.SetDraftAssets(auth.UserFromContext(r.Context()).ID, request.DeviceID, request.AssetIDs); err != nil {
+		writeError(w, http.StatusInternalServerError, "could not protect draft assets")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
 
 func (s *Server) handleUploadAsset(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxUploadBytes)
@@ -139,11 +159,10 @@ func (s *Server) handleDeleteAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.storage.Delete(asset.StoragePath); err != nil {
-		// Log but don't fail: the DB row is the source of truth
-	}
-
-	if err := domain.DeleteAsset(id); err != nil {
+	if err := domain.DeleteAsset(s.storage, id); errors.Is(err, domain.ErrAssetInUse) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete asset")
 		return
 	}
@@ -249,6 +268,36 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, settingsByKey)
 }
 
+func (s *Server) StartAssetCleanup() {
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			report, err := domain.ReviewAssets(s.storage, true)
+			if err != nil {
+				log.Printf("Asset cleanup failed: %v", err)
+			} else if report.Deleted+report.Failed > 0 {
+				log.Printf("Asset cleanup removed %d assets (%d bytes), %d failed", report.Deleted, report.DeletedBytes, report.Failed)
+			}
+			<-ticker.C
+		}
+	}()
+}
+
+func (s *Server) handleAssetCleanup(w http.ResponseWriter, r *http.Request) {
+	purge := r.Method == http.MethodPost
+	report, err := domain.ReviewAssets(s.storage, purge)
+	if err != nil {
+		log.Printf("Asset review failed: %v", err)
+		writeError(w, http.StatusInternalServerError, "Could not review assets")
+		return
+	}
+	if purge {
+		sync.RecordAudit(auth.UserFromContext(r.Context()).ID, "asset.cleanup", "ASSET", "", report)
+	}
+	writeJSON(w, http.StatusOK, report)
+}
+
 type updateSettingsRequest struct {
 	Settings map[string]string `json:"settings"`
 }
@@ -261,6 +310,12 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user := auth.UserFromContext(r.Context())
+	if value, ok := req.Settings[domain.AssetGraceKey]; ok {
+		if _, err := domain.AssetGraceDays(value); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	for key, value := range req.Settings {
 		if err := domain.SetSetting(key, value); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to update setting")

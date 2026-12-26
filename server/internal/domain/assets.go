@@ -76,26 +76,3 @@ func ListAssets() ([]models.Asset, error) {
 	}
 	return out, rows.Err()
 }
-
-// DeleteAsset hard-deletes the asset row only. On-disk file removal is the
-// storage package's responsibility; the API layer calls storage.Delete
-// after this returns successfully.
-func DeleteAsset(id string) error {
-	_, err := db.DB.Exec(`DELETE FROM assets WHERE id = ?`, id)
-	if err != nil {
-		return fmt.Errorf("delete asset %s: %w", id, err)
-	}
-	return nil
-}
-
-// ErrNotImplemented is returned by stretch-goal functions that the v2
-// server intentionally leaves unimplemented.
-var ErrNotImplemented = errors.New("not implemented")
-
-// PurgeUnreferencedAssets is asset stretch goal. Determining whether an asset
-// is referenced requires parsing free-text moment content for asset URLs,
-// which is out of scope for the initial v2 cut. The admin purge UI uses
-// ListAssets + DeleteAsset instead.
-func PurgeUnreferencedAssets() (int64, error) {
-	return 0, ErrNotImplemented
-}

@@ -22,7 +22,7 @@ import { MobileMoreSheet } from './components/MobileMoreSheet'
 import { useIsDesktop } from './media'
 import { Line } from './components/Line'
 import { ChatModal } from './components/ChatModal'
-import { Editor } from './components/Editor'
+import { Editor, syncDraftAssets } from './components/Editor'
 import { SettingsModal } from './components/SettingsModal'
 import { AdminModal } from './components/AdminModal'
 import { TodoModule } from './components/TodoModule'
@@ -249,6 +249,9 @@ export const App: Component = () => {
     const POLL_FAILURE_THRESHOLD = 3
     let pollFailures = 0
     const [connectionLost, setConnectionLost] = createSignal(false)
+    createEffect(() => {
+        if (auth.user() && !connectionLost()) syncDraftAssets('inline-moment', true)
+    })
     const pollAnswered = () => {
         pollFailures = 0
         setConnectionLost(false)
