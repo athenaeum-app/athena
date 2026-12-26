@@ -205,6 +205,9 @@ export const RELEASE_NOTES: Record<string, string[]> = {
         'A line of three dashes now separates paragraphs without turning the text above it into a heading.',
     ],
     '2.36.3': ['Fixed bug breaking layout in documents inside Projects'],
+    '2.37.0': [
+        'Athena now removes unused assets after a 7-day grace period. In Settings > Server, admins can change the delay, see how much space is reclaimable and run cleanup early. Manual cleanup respects the grace period.',
+    ],
 }
 
 // Which build this browser last ran. localStorage rather than sessionStorage:
