@@ -1,3 +1,9 @@
+// Clients skipping 2.37.0 still need the cleanup notice in the patch.
+const assetCleanupNotes = [
+    'Athena now removes unused assets after a 7-day grace period. In Settings > Server, admins can change the delay, see how much space is reclaimable and run cleanup early. Manual cleanup respects the grace period.',
+    'To protect assets in unpublished moments, each device syncs a random device identifier and linked asset IDs. Draft text stays on that device.',
+]
+
 // What changed in this build, shown once after the client replaces itself.
 //
 // watchForNewBuild() in staleClient.ts reloads the page out from under whoever
@@ -205,9 +211,8 @@ export const RELEASE_NOTES: Record<string, string[]> = {
         'A line of three dashes now separates paragraphs without turning the text above it into a heading.',
     ],
     '2.36.3': ['Fixed bug breaking layout in documents inside Projects'],
-    '2.37.0': [
-        'Athena now removes unused assets after a 7-day grace period. In Settings > Server, admins can change the delay, see how much space is reclaimable and run cleanup early. Manual cleanup respects the grace period.',
-    ],
+    '2.37.0': assetCleanupNotes,
+    '2.37.1': assetCleanupNotes,
 }
 
 // Which build this browser last ran. localStorage rather than sessionStorage:
