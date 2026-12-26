@@ -63,7 +63,7 @@ test.describe('composer visibility', () => {
         await expect(box).toBeVisible()
         await box.fill('can someone point me at the trip photos?')
         await box.press('Enter')
-        await expect(page.getByText('can someone point me at the trip photos?')).toBeVisible()
+        await expect(page.getByTestId('chat-scroll').getByText('can someone point me at the trip photos?')).toBeVisible()
     })
 
     test('the chat composer is withheld from a role that cannot post to it', async ({ page }) => {

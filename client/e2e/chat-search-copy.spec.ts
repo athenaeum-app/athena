@@ -57,7 +57,8 @@ for (const [name, viewport, hasTouch] of [
 
             await result(page).getByTestId('chat-search-copy').click()
             await expect(page.getByText('Message copied.')).toBeVisible()
-            expect(await clipboard(page)).toBe(MESSAGE)
+            // Windows returns CRLF for line breaks on the system clipboard.
+            expect((await clipboard(page)).replace(/\r\n/g, '\n')).toBe(MESSAGE)
         })
 
         test('copying does not jump, and the row still does', async ({ page }) => {
