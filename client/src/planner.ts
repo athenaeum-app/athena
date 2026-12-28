@@ -111,6 +111,8 @@ const todayAtNoon = (): string => {
     return date.toISOString()
 }
 
+const todayWeekday = (): number => new Date().getDay()
+
 const fromTodoItem = (item: TodoItem, list: TodoList, dueAt?: string): PlannerRow => {
     const daily = list.kind === 'daily'
     return {
@@ -168,6 +170,8 @@ export function plannerFromLists(lists: TodoList[]): PlannerRow[] {
     const today = todayAtNoon()
     for (const list of lists) {
         const daily = list.kind === 'daily'
+        const scheduledToday = !daily || list.weekday === undefined || Number(list.weekday) === todayWeekday()
+        if (daily && !scheduledToday) continue
         const items = list.items || []
         for (const item of items) {
             if (item.done) continue

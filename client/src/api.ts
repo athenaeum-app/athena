@@ -194,7 +194,7 @@ export const api = {
         ((await request<TodoList[]>('/api/v1/todos')) ?? []).find((l) => l.id === id),
     createTodoList: (kind: 'daily' | 'general', title: string) =>
         request<TodoList>('/api/v1/todos', { method: 'POST', body: JSON.stringify({ kind, title }) }),
-    updateTodoList: (id: string, body: { title?: string; notes?: string; position?: number; reset_mode?: TodoResetMode }) =>
+    updateTodoList: (id: string, body: { title?: string; notes?: string; position?: number; reset_mode?: TodoResetMode; weekday?: number | null }) =>
         request<TodoList>(`/api/v1/todos/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     deleteTodoList: (id: string) => request(`/api/v1/todos/${id}`, { method: 'DELETE' }),
     // Unchecks every ticked item; deletes nothing.
@@ -541,6 +541,8 @@ export interface TodoList {
     // Daily lists only: 'calendar' clears every item at midnight, 'interval'
     // clears each item 24 hours after it was ticked.
     reset_mode: TodoResetMode
+    // Daily lists only. Sunday is 0, and absent means every day.
+    weekday?: number
     created_at: string
     updated_at: string
     items: TodoItem[]

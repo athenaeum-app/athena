@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"time"
 
@@ -126,7 +127,8 @@ type updateTodoListRequest struct {
 	Position *int    `json:"position,omitempty"`
 	// ResetMode: when a daily list's ticks clear, "calendar" or "interval".
 	// Anything else normalises to calendar in the domain layer.
-	ResetMode *string `json:"reset_mode,omitempty"`
+	ResetMode *string          `json:"reset_mode,omitempty"`
+	Weekday   *json.RawMessage `json:"weekday,omitempty"`
 }
 
 func (s *Server) handleUpdateTodoList(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +139,24 @@ func (s *Server) handleUpdateTodoList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := auth.UserFromContext(r.Context())
-	list, err := domain.UpdateTodoList(id, req.Title, req.Notes, req.Position, req.ResetMode)
+	var weekday **int
+	if req.Weekday != nil {
+		value := (*int)(nil)
+		if string(*req.Weekday) != "null" {
+			var parsed int
+			if err := json.Unmarshal(*req.Weekday, &parsed); err != nil {
+				writeError(w, http.StatusBadRequest, "weekday must be between 0 and 6 or null")
+				return
+			}
+			if parsed < 0 || parsed > 6 {
+				writeError(w, http.StatusBadRequest, "weekday must be between 0 and 6 or null")
+				return
+			}
+			value = &parsed
+		}
+		weekday = &value
+	}
+	list, err := domain.UpdateTodoList(id, req.Title, req.Notes, req.Position, req.ResetMode, weekday)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update todo list")
 		return

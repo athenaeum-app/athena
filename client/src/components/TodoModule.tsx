@@ -68,9 +68,10 @@ const RESET_MODES: { value: TodoResetMode; label: string; hint: string }[] = [
 // its items now. Worded concretely, since this control sits in the open rather
 // than behind a details panel.
 const LIST_RESET_MODES: { value: TodoResetMode; label: string }[] = [
-    { value: 'calendar', label: 'Clears at midnight' },
-    { value: 'interval', label: 'Clears 24h after each tick' },
+    { value: 'calendar', label: 'At the start of the cycle' },
+    { value: 'interval', label: 'A full cycle after each tick' },
 ]
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 const startOfToday = () => {
     const d = new Date()
@@ -413,6 +414,26 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
         }
     }
 
+    const setListWeekday = async (list: TodoList, value: string) => {
+        const weekday = value === '' ? null : Number(value)
+        const before = list.weekday
+        withList(list.id, (l) => {
+            if (weekday === null) delete l.weekday
+            else l.weekday = weekday
+        })
+        try {
+            const updated = await api.updateTodoList(list.id, { weekday })
+            withList(list.id, (l) => Object.assign(l, updated))
+            notifyTodoChanged(list.id)
+        } catch (err) {
+            withList(list.id, (l) => {
+                if (before === undefined) delete l.weekday
+                else l.weekday = before
+            })
+            console.error('Failed to update todo weekday:', err)
+        }
+    }
+
     // --- item mutations ---
 
     const addItem = async (list: TodoList, text: string, parentId?: string) => {
@@ -591,7 +612,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                                 type="text"
                                 value={search()}
                                 onInput={(e) => setSearch(e.currentTarget.value)}
-                                placeholder="Filter items…"
+                                placeholder="Filter itemsâ€¦"
                                 class="bg-element-matte text-main border-element-accent focus:border-highlight w-40 rounded-md border py-1.5 pl-8 pr-2 text-sm focus:outline-none"
                             />
                         </div>
@@ -648,7 +669,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                         when={!loading()}
                         fallback={
                             <div class="flex h-full items-center justify-center">
-                                <p class="text-sub text-sm">Loading…</p>
+                                <p class="text-sub text-sm">Loadingâ€¦</p>
                             </div>
                         }
                     >
@@ -726,6 +747,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                                                 onReset={() => resetDay(list)}
                                                 onCleanup={() => clearCompleted(list)}
                                                 onSetListResetMode={(m) => setListResetMode(list, m)}
+                                                onSetListWeekday={(day) => setListWeekday(list, day)}
                                                 onAddItem={(t) => addItem(list, t)}
                                                 onAddSubtask={(parentId, t) => addItem(list, t, parentId)}
                                                 onToggle={(it) => toggleItem(list, it)}
@@ -832,7 +854,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                                     disabled={importing()}
                                     class="bg-highlight-strongest rounded-lg px-3 py-2 text-xs font-bold text-white transition-[filter] hover:brightness-110 disabled:opacity-50 hover:cursor-pointer"
                                 >
-                                    {importing() ? 'Importing…' : 'Import as new lists'}
+                                    {importing() ? 'Importingâ€¦' : 'Import as new lists'}
                                 </button>
                             </Show>
                         </div>
@@ -976,6 +998,7 @@ interface ListColumnProps {
     onReset?: () => void
     onCleanup: () => void
     onSetListResetMode: (mode: TodoResetMode) => void
+    onSetListWeekday: (weekday: string) => void
     onAddItem: (text: string) => void
     onAddSubtask: (parentId: string, text: string) => void
     onToggle: (item: TodoItem) => void
@@ -1132,7 +1155,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
 
                 <div class="flex items-center gap-2">
                     <Show when={isDaily()}>
-                        <span class="text-highlight border-element-accent rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">Daily</span>
+                        <span class="text-highlight border-element-accent rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">{props.list.weekday === undefined ? 'Daily' : 'Weekly'}</span>
                     </Show>
                     <span class="text-sub whitespace-nowrap text-xs">
                         {done()}/{total()} done
@@ -1151,6 +1174,15 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                     longer of the two labels would not have fitted a 288px
                     column at all. */}
                 <Show when={isDaily() && props.canManage}>
+                    <select
+                        value={props.list.weekday === undefined ? '' : String(props.list.weekday)}
+                        onChange={(e) => props.onSetListWeekday(e.currentTarget.value)}
+                        title="Which day this list appears"
+                        class="bg-element-matte text-sub border-element-accent focus:border-highlight w-full rounded border px-1.5 py-1 text-[11px] focus:outline-none hover:cursor-pointer"
+                    >
+                        <option value="">Every day</option>
+                        <For each={WEEKDAYS}>{(day, index) => <option value={index()}>{day}</option>}</For>
+                    </select>
                     <select
                         value={props.list.reset_mode}
                         onChange={(e) => props.onSetListResetMode(e.currentTarget.value as TodoResetMode)}
@@ -1266,7 +1298,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                                 value={props.list.notes}
                                 disabled={!props.canManage}
                                 onBlur={(e) => props.canManage && props.onSaveNotes(e.currentTarget.value)}
-                                placeholder="Notes…"
+                                placeholder="Notesâ€¦"
                                 rows={3}
                                 class="bg-element-matte text-sub border-element-accent focus:border-highlight mt-1 w-full resize-y rounded-md border px-2 py-1.5 text-xs focus:outline-none disabled:opacity-70"
                             />
@@ -1300,7 +1332,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                                 submitDraft()
                             }
                         }}
-                        placeholder="Add an item…"
+                        placeholder="Add an itemâ€¦"
                         class="bg-element-matte text-main border-element-accent focus:border-highlight w-full rounded-md border px-2 py-1.5 text-sm focus:outline-none"
                     />
                 </form>
@@ -1460,7 +1492,7 @@ const ItemCard: Component<ItemCardProps> = (props) => {
                             class="bg-element-accent text-sub flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold"
                             title={
                                 props.item.done && props.item.due_at
-                                    ? `Repeats ${props.item.recurrence} · back on ${formatDue(props.item.due_at)}`
+                                    ? `Repeats ${props.item.recurrence} Â· back on ${formatDue(props.item.due_at)}`
                                     : `Repeats ${props.item.recurrence}`
                             }
                         >
@@ -1624,7 +1656,7 @@ const SubtaskAdder: Component<{ onAdd: (text: string) => void }> = (props) => {
                         submit()
                     }
                 }}
-                placeholder="Add a subtask…"
+                placeholder="Add a subtaskâ€¦"
                 class="bg-element-matte text-main border-element-accent focus:border-highlight w-full rounded border px-2 py-1 text-xs focus:outline-none"
             />
         </form>
@@ -1680,7 +1712,7 @@ const MomentPickerLite: Component<{ onPick: (id: string) => void; onCreate?: () 
                     value={query()}
                     onInput={(e) => setQuery(e.currentTarget.value)}
                     onKeyDown={nav.onKeyDown}
-                    placeholder="Search moments…"
+                    placeholder="Search momentsâ€¦"
                     class="bg-element border-element-accent text-main mb-2 w-full rounded-md border px-3 py-2 text-sm focus:outline-none"
                 />
                 <Show when={props.onCreate}>
@@ -1693,7 +1725,7 @@ const MomentPickerLite: Component<{ onPick: (id: string) => void; onCreate?: () 
                     </button>
                 </Show>
                 <div ref={nav.setListRef} class="max-h-72 overflow-y-auto">
-                    <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loading…</p>}>
+                    <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loadingâ€¦</p>}>
                         <Show when={filtered().length > 0} fallback={<p class="text-sub/60 p-2 text-sm italic">No matches.</p>}>
                             <For each={filtered()}>
                                 {(m, index) => (

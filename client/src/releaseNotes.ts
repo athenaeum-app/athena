@@ -14,6 +14,7 @@ const assetCleanupNotes = [
 // here shows nothing at all, so a release with nothing worth saying costs
 // nothing. AGENTS.md covers who writes an entry and who approves the wording.
 export const RELEASE_NOTES: Record<string, string[]> = {
+    '2.37.2': ['Daily task lists can now be scheduled for a specific weekday, while existing lists continue to appear every day.'],
     '2.8.0': ['The app now displays release notes when updated.'],
     '2.8.1': ['Security update for the desktop app.'],
     '2.9.0': [

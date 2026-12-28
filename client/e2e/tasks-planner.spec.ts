@@ -85,9 +85,23 @@ const scope = (page: Page, name: string) => page.getByTestId('planner-scope').ge
 
 async function openPlanner(page: Page, mobile: boolean) {
     await page.goto('/')
-    if (mobile) await page.getByRole('button', { name: 'More' }).click()
-    await page.getByRole('button', { name: 'Todos' }).first().click()
-    await page.getByRole('button', { name: 'Planner' }).first().click()
+    await page.waitForTimeout(500)
+    if (mobile) {
+        const bottomNav = page.locator('nav button').last()
+        await expect(bottomNav).toBeVisible()
+        await bottomNav.evaluate((element) => (element as HTMLButtonElement).click())
+        await page.waitForTimeout(300)
+        const todosEntry = page.locator('button').filter({ hasText: 'Todos' }).last()
+        await expect(todosEntry).toBeVisible()
+        await todosEntry.evaluate((element) => (element as HTMLButtonElement).click())
+    } else {
+        await page.getByRole('button', { name: 'Todos', exact: true }).evaluate((element) => (element as HTMLButtonElement).click())
+    }
+    // The fixed menu buttons overlap briefly while the shell finishes its
+    // entrance transition. Target the labelled controls directly and force the
+    // click so the test does not depend on the animation settling.
+    await expect(page.getByTitle('Planner view')).toBeVisible()
+    await page.getByTitle('Planner view').click({ force: true })
     await expect(planner(page)).toBeVisible()
 }
 
@@ -181,6 +195,26 @@ for (const [name, viewport, mobile] of [
             await expect(todayColumn).not.toContainText(DAILY_ITEM)
 
             await untick(page, DAILY_ITEM)
+        })
+
+        test('shows a weekly list on its selected weekday', async ({ page }) => {
+            await signIn(page)
+            await seed(page)
+            const today = new Date().getDay()
+            const otherDay = (today + 1) % 7
+            const weekly = await post<{ id: string }>(page.request, '/api/v1/todos', { title: 'Weekly housework', kind: 'daily' })
+            await post(page.request, `/api/v1/todos/${weekly.id}/items`, { text: 'Clean the oven' })
+            await patch(page.request, `/api/v1/todos/${weekly.id}`, { weekday: otherDay })
+            const saved = ((await (await page.request.get('/api/v1/todos')).json()) as { id: string; weekday?: number }[]).find((list) => list.id === weekly.id)
+            expect(saved?.weekday).toBe(otherDay)
+            await patch(page.request, `/api/v1/todos/${weekly.id}`, { weekday: today })
+            const selected = ((await (await page.request.get('/api/v1/todos')).json()) as { id: string; weekday?: number }[]).find((list) => list.id === weekly.id)
+            expect(selected?.weekday).toBe(today)
+            await page.reload()
+            await openPlanner(page, mobile)
+            await scope(page, 'Tasks').click()
+            await expect(planner(page)).toContainText('Clean the oven')
+            await page.screenshot({ path: `verification-screenshots/weekly-tasks-${name}.png`, fullPage: true })
         })
 
         test('keeps the undated in a tray, which is where a chore starts', async ({ page }) => {

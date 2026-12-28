@@ -121,9 +121,16 @@ func CreateTodoList(kind, title string, authorID *string) (*models.TodoList, err
 	return list, nil
 }
 
+func weeklyInterval(weekly bool) time.Duration {
+	if weekly {
+		return 7 * 24 * time.Hour
+	}
+	return 24 * time.Hour
+}
+
 // UpdateTodoList partially updates title/notes/position/reset mode.
 // nil = unchanged.
-func UpdateTodoList(id string, title, notes *string, position *int, resetMode *string) (*models.TodoList, error) {
+func UpdateTodoList(id string, title, notes *string, position *int, resetMode *string, weekdayPatch ...**int) (*models.TodoList, error) {
 	sets := []string{}
 	args := []any{}
 	if title != nil {
@@ -133,6 +140,18 @@ func UpdateTodoList(id string, title, notes *string, position *int, resetMode *s
 	if resetMode != nil {
 		sets = append(sets, "reset_mode = ?")
 		args = append(args, normalizeResetMode(*resetMode))
+	}
+	var weekday **int
+	if len(weekdayPatch) > 0 {
+		weekday = weekdayPatch[0]
+	}
+	if weekday != nil {
+		value := any(nil)
+		if *weekday != nil && **weekday >= 0 && **weekday <= 6 {
+			value = **weekday
+		}
+		sets = append(sets, "weekday = ?")
+		args = append(args, value)
 	}
 	if notes != nil {
 		sets = append(sets, "notes = ?")
@@ -458,7 +477,7 @@ func sweepTodos() error {
 func sweepDailyLists() error {
 	now := time.Now().UTC()
 	rows, err := db.DB.Query(
-		`SELECT id, reset_mode, last_reset_at, created_at FROM todo_lists WHERE kind = ?`, models.TodoKindDaily,
+		`SELECT id, reset_mode, weekday, last_reset_at, created_at FROM todo_lists WHERE kind = ?`, models.TodoKindDaily,
 	)
 	if err != nil {
 		return fmt.Errorf("scan daily lists: %w", err)
@@ -468,6 +487,7 @@ func sweepDailyLists() error {
 	type dailyList struct {
 		id        string
 		mode      string
+		weekday   sql.NullInt64
 		lastReset time.Time
 	}
 	stale := []dailyList{}
@@ -475,7 +495,7 @@ func sweepDailyLists() error {
 		var l dailyList
 		var lastReset sql.NullTime
 		var createdAt time.Time
-		if err := rows.Scan(&l.id, &l.mode, &lastReset, &createdAt); err != nil {
+		if err := rows.Scan(&l.id, &l.mode, &l.weekday, &lastReset, &createdAt); err != nil {
 			return fmt.Errorf("scan daily list: %w", err)
 		}
 		// A list that has never been reset counts from its creation, so one
@@ -485,6 +505,9 @@ func sweepDailyLists() error {
 			l.lastReset = lastReset.Time
 		}
 		l.mode = normalizeResetMode(l.mode)
+		if l.mode == ResetModeCalendar && l.weekday.Valid && int(now.Local().Weekday()) != int(l.weekday.Int64) {
+			continue
+		}
 		if l.mode == ResetModeCalendar && !l.lastReset.Before(startOfLocalDay(now)) {
 			continue // already cleared today
 		}
@@ -504,7 +527,7 @@ func sweepDailyLists() error {
 			if _, err := db.DB.Exec(
 				`UPDATE todo_items SET done = 0, completed_at = NULL, updated_at = ?
 				 WHERE list_id = ? AND done = 1 AND completed_at IS NOT NULL AND completed_at <= ?`,
-				now, l.id, now.Add(-24*time.Hour),
+				now, l.id, now.Add(-weeklyInterval(l.weekday.Valid)),
 			); err != nil {
 				return fmt.Errorf("clear interval daily list %s: %w", l.id, err)
 			}
@@ -756,15 +779,20 @@ func getTodoItemsForLists(listIDs []string) (map[string][]models.TodoItem, error
 
 // todoListColumns is the canonical SELECT list for a list row, kept in one
 // place so the readers and scanTodoList never drift.
-const todoListColumns = `id, kind, title, notes, author_id, position, last_reset_at, reset_mode, created_at, updated_at`
+const todoListColumns = `id, kind, title, notes, author_id, position, last_reset_at, reset_mode, weekday, created_at, updated_at`
 
 func scanTodoList(s scannerT) (*models.TodoList, error) {
 	list := &models.TodoList{Items: []models.TodoItem{}}
 	var lastReset sql.NullTime
-	if err := s.Scan(&list.ID, &list.Kind, &list.Title, &list.Notes, &list.AuthorID, &list.Position, &lastReset, &list.ResetMode, &list.CreatedAt, &list.UpdatedAt); err != nil {
+	var weekday sql.NullInt64
+	if err := s.Scan(&list.ID, &list.Kind, &list.Title, &list.Notes, &list.AuthorID, &list.Position, &lastReset, &list.ResetMode, &weekday, &list.CreatedAt, &list.UpdatedAt); err != nil {
 		return nil, err
 	}
 	list.ResetMode = normalizeResetMode(list.ResetMode)
+	if weekday.Valid && weekday.Int64 >= 0 && weekday.Int64 <= 6 {
+		value := int(weekday.Int64)
+		list.Weekday = &value
+	}
 	if lastReset.Valid {
 		list.LastResetAt = &lastReset.Time
 	}

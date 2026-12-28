@@ -297,6 +297,15 @@ describe('a list as a container', () => {
         expect(finished).toEqual([])
     })
 
+    it('shows a weekly list only on its configured weekday', () => {
+        const today = new Date().getDay()
+        const rows = plannerFromLists([
+            list({ kind: 'daily', weekday: today, items: [item('today')] }),
+            list({ kind: 'daily', weekday: (today + 1) % 7, items: [item('tomorrow')] }),
+        ])
+        expect(rows.map((row) => row.id)).toEqual(['today'])
+    })
+
     it('is not a thing that can be moved, having no date of its own', () => {
         const rows = plannerFromLists([list({ items: [item('a', { due_at: iso(2) }), item('b', { due_at: iso(2) })] })])
         expect(isMovable(rows.find((r) => r.kind === 'list')!)).toBe(false)

@@ -17,7 +17,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url))
 // throwaway data directory that is wiped on every run so the first-user
 // (owner) registration always starts from a clean slate.
 
-const PORT = 8099
+// Allow callers to override the test port. A high default avoids common local
+// development services and stale low-port listeners on Windows.
+const PORT = Number(process.env.E2E_PORT || 45678)
 const dataDir = resolve(__dirname, 'e2e', '.data')
 
 // Wipe the throwaway data dir once, in the main runner process, before the
@@ -33,9 +35,10 @@ if (!process.env.TEST_WORKER_INDEX) {
 }
 
 const serverBin =
-    process.platform === 'win32'
+    process.env.E2E_SERVER_BIN ||
+    (process.platform === 'win32'
         ? resolve(__dirname, '..', 'server', 'athena-server.exe')
-        : resolve(__dirname, '..', 'server', 'athena-server')
+        : resolve(__dirname, '..', 'server', 'athena-server'))
 
 export default defineConfig({
     testDir: './e2e',

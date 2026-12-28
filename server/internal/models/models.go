@@ -202,6 +202,9 @@ type TodoList struct {
 	AuthorID    *string    `json:"author_id,omitempty"`
 	Position    int        `json:"position"`
 	LastResetAt *time.Time `json:"last_reset_at,omitempty"` // daily lists
+	// Weekday selects the day a daily list appears and resets, using Go's
+	// weekday numbering where Sunday is 0. Nil means every day.
+	Weekday *int `json:"weekday,omitempty"`
 	// When a daily list's ticks clear: 'calendar' at the start of each local
 	// day, 'interval' 24 hours after each item was ticked. Ignored on general
 	// lists, which never clear themselves.
