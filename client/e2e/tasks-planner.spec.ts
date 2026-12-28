@@ -215,6 +215,12 @@ for (const [name, viewport, mobile] of [
             await scope(page, 'Tasks').click()
             await expect(planner(page)).toContainText('Clean the oven')
             await page.screenshot({ path: `verification-screenshots/weekly-tasks-${name}.png`, fullPage: true })
+
+            // The list type is a routine now, since it may run every day or
+            // on a selected weekday.
+            await page.getByTitle('Board view').click()
+            await expect(page.getByRole('button', { name: /New routine list/ })).toBeVisible()
+            await expect(page.getByRole('button', { name: /New daily list/ })).toHaveCount(0)
         })
 
         test('keeps the undated in a tray, which is where a chore starts', async ({ page }) => {

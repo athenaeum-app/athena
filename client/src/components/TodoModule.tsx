@@ -292,7 +292,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
 
     const newList = async (kind: 'daily' | 'general') => {
         try {
-            const created = await api.createTodoList(kind, kind === 'daily' ? 'New daily list' : 'New task list')
+            const created = await api.createTodoList(kind, kind === 'daily' ? 'New routine list' : 'New task list')
             setLists(produce((arr) => arr.push({ ...created, items: created.items ?? [] })))
         } catch (err) {
             console.error('Failed to create list:', err)
@@ -788,7 +788,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                                             class="border-element-accent text-sub hover:text-main flex items-center justify-center gap-1 rounded-md border px-3 py-1.5 text-xs transition-colors hover:cursor-pointer"
                                         >
                                             <span class="material-symbols-outlined text-sm">add</span>
-                                            New daily list
+                                            New routine list
                                         </button>
                                     </div>
                                 </Show>
@@ -1155,7 +1155,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
 
                 <div class="flex items-center gap-2">
                     <Show when={isDaily()}>
-                        <span class="text-highlight border-element-accent rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">{props.list.weekday === undefined ? 'Daily' : 'Weekly'}</span>
+                        <span class="text-highlight border-element-accent rounded-full border px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide">{props.list.weekday === undefined ? 'Routine' : 'Weekly'}</span>
                     </Show>
                     <span class="text-sub whitespace-nowrap text-xs">
                         {done()}/{total()} done
