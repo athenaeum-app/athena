@@ -612,7 +612,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                                 type="text"
                                 value={search()}
                                 onInput={(e) => setSearch(e.currentTarget.value)}
-                                placeholder="Filter itemsâ€¦"
+                                placeholder="Filter items..."
                                 class="bg-element-matte text-main border-element-accent focus:border-highlight w-40 rounded-md border py-1.5 pl-8 pr-2 text-sm focus:outline-none"
                             />
                         </div>
@@ -669,7 +669,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                         when={!loading()}
                         fallback={
                             <div class="flex h-full items-center justify-center">
-                                <p class="text-sub text-sm">Loadingâ€¦</p>
+                                <p class="text-sub text-sm">Loading...</p>
                             </div>
                         }
                     >
@@ -854,7 +854,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
                                     disabled={importing()}
                                     class="bg-highlight-strongest rounded-lg px-3 py-2 text-xs font-bold text-white transition-[filter] hover:brightness-110 disabled:opacity-50 hover:cursor-pointer"
                                 >
-                                    {importing() ? 'Importingâ€¦' : 'Import as new lists'}
+                                    {importing() ? 'Importing...' : 'Import as new lists'}
                                 </button>
                             </Show>
                         </div>
@@ -1298,7 +1298,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                                 value={props.list.notes}
                                 disabled={!props.canManage}
                                 onBlur={(e) => props.canManage && props.onSaveNotes(e.currentTarget.value)}
-                                placeholder="Notesâ€¦"
+                                placeholder="Notes..."
                                 rows={3}
                                 class="bg-element-matte text-sub border-element-accent focus:border-highlight mt-1 w-full resize-y rounded-md border px-2 py-1.5 text-xs focus:outline-none disabled:opacity-70"
                             />
@@ -1332,7 +1332,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                                 submitDraft()
                             }
                         }}
-                        placeholder="Add an itemâ€¦"
+                        placeholder="Add an item..."
                         class="bg-element-matte text-main border-element-accent focus:border-highlight w-full rounded-md border px-2 py-1.5 text-sm focus:outline-none"
                     />
                 </form>
@@ -1656,7 +1656,7 @@ const SubtaskAdder: Component<{ onAdd: (text: string) => void }> = (props) => {
                         submit()
                     }
                 }}
-                placeholder="Add a subtaskâ€¦"
+                placeholder="Add a subtask..."
                 class="bg-element-matte text-main border-element-accent focus:border-highlight w-full rounded border px-2 py-1 text-xs focus:outline-none"
             />
         </form>
@@ -1712,7 +1712,7 @@ const MomentPickerLite: Component<{ onPick: (id: string) => void; onCreate?: () 
                     value={query()}
                     onInput={(e) => setQuery(e.currentTarget.value)}
                     onKeyDown={nav.onKeyDown}
-                    placeholder="Search momentsâ€¦"
+                    placeholder="Search moments..."
                     class="bg-element border-element-accent text-main mb-2 w-full rounded-md border px-3 py-2 text-sm focus:outline-none"
                 />
                 <Show when={props.onCreate}>
@@ -1725,7 +1725,7 @@ const MomentPickerLite: Component<{ onPick: (id: string) => void; onCreate?: () 
                     </button>
                 </Show>
                 <div ref={nav.setListRef} class="max-h-72 overflow-y-auto">
-                    <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loadingâ€¦</p>}>
+                <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loading...</p>}>
                         <Show when={filtered().length > 0} fallback={<p class="text-sub/60 p-2 text-sm italic">No matches.</p>}>
                             <For each={filtered()}>
                                 {(m, index) => (
