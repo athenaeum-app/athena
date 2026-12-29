@@ -209,3 +209,40 @@ test.describe('inline link previews on mobile', () => {
         expect(rects[0]!.width).toBeCloseTo(row!.width, 0)
     })
 })
+
+for (const phone of [false, true]) {
+    test.describe(phone ? 'phone reader' : 'desktop feed', () => {
+        test.use({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: phone })
+
+        test('media stays inside the link preview with a separate source link', async ({ page }) => {
+            await signIn(page)
+            await stubPreviews(page)
+            await setInlinePref(page, phone)
+            const title = phone ? 'Phone media' : 'Desktop media'
+            const video = 'https://youtu.be/abc-123_456'
+            await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({
+                contentType: 'text/html', body: '<body style="color:white">YouTube player</body>',
+            }))
+            await page.route('https://platform.twitter.com/**', route => route.fulfill({
+                contentType: 'text/html', body: '<p>Public post</p>',
+            }))
+            await page.route('https://files.example/**', route => route.abort())
+            await seed(page, title, [video, 'https://files.example/song.mp3', 'https://x.com/user/status/123',
+                'https://files.example/missing.mp4'].join('\n'))
+            await page.goto('/')
+            if (phone) {
+                await page.getByRole('heading', { name: title }).tap()
+                await expect(page.getByTitle('Edit this moment')).toBeVisible()
+            }
+            const reader = phone ? page : momentCard(page, title)
+            const player = reader.locator('iframe[title="YouTube video"]')
+            await expect(player.contentFrame().getByText('YouTube player')).toBeVisible()
+            await expect(reader.getByRole('link', { name: 'Open on youtu.be' })).toHaveAttribute('href', video)
+            await expect(reader.locator('audio[controls]')).toBeVisible()
+            await expect(reader.locator('iframe[title="X (Twitter) post"]')).toBeVisible()
+            await expect(reader.getByText('Media unavailable')).toBeVisible()
+            const bounds = await player.boundingBox()
+            expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+        })
+    })
+}

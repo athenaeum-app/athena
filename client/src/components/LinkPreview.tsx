@@ -1,8 +1,9 @@
-import { createSignal, For, onMount, Show, type Component } from 'solid-js'
+import { createSignal, For, onCleanup, onMount, Show, type Component } from 'solid-js'
 import { api } from '../api'
 import { prefs } from '../prefs'
 import { findBareUrls } from '../linkPreviews'
 import { viewportWidth } from '../viewport'
+import { previewMedia } from '../previewMedia'
 
 interface LinkPreviewData {
     url: string
@@ -36,8 +37,10 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
     const [failed, setFailed] = createSignal(false)
 
     const layout = () => props.layout ?? 'compact'
+    const media = previewMedia(props.url)
 
     onMount(() => {
+        if (media) return
         setLoading(true)
         api.getPreview(props.url)
             .then((p) => setPreview(p))
@@ -51,6 +54,59 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
         } catch {
             return props.url
         }
+    }
+
+    if (media) {
+        const unavailable = () => setFailed(true)
+        let frame: HTMLIFrameElement | undefined
+        if (media.kind === 'post') {
+            // The post can change height after its images or fonts load.
+            const resize = (event: MessageEvent) => {
+                if (!frame || event.origin !== 'https://platform.twitter.com' || event.source !== frame.contentWindow) return
+                const message = event.data?.['twttr.embed']
+                const height = message?.params?.[0]?.height
+                if (message?.method === 'twttr.private.resize' && Number.isFinite(height) && height > 0) {
+                    frame.style.height = Math.min(2400, Math.ceil(height)) + 'px'
+                }
+            }
+            window.addEventListener('message', resize)
+            onCleanup(() => window.removeEventListener('message', resize))
+        }
+        return (
+            <div
+                data-testid="link-preview"
+                data-layout={layout()}
+                class={`bg-element-matte border-element-accent flex min-w-0 rounded-xl border ${SHELL[layout()]}`}
+                onClick={(event) => event.stopPropagation()}
+            >
+                <Show when={!failed()} fallback={<span class="text-sub text-xs">Media unavailable</span>}>
+                    {media.kind === 'video' ? (
+                        <video class="max-h-[65vh] w-full rounded-lg bg-black" controls playsinline preload="metadata"
+                            src={media.src} onError={unavailable} />
+                    ) : media.kind === 'audio' ? (
+                        <audio class="w-full min-w-0" controls preload="none" src={media.src} onError={unavailable} />
+                    ) : media.kind === 'image' ? (
+                        <img class="max-h-[65vh] w-full rounded-lg object-contain" loading="lazy" referrerpolicy="no-referrer"
+                            alt={`Image from ${hostname()}`} src={media.src} onError={unavailable} />
+                    ) : (
+                        <iframe
+                            ref={frame}
+                            title={media.kind === 'youtube' ? 'YouTube video' : 'X (Twitter) post'}
+                            class={`w-full rounded-lg border-0 ${media.kind === 'youtube' ? 'aspect-video min-h-[200px] bg-black' : 'h-[min(60vh,540px)] bg-white'}`}
+                            loading="lazy"
+                            referrerpolicy="strict-origin"
+                            allow="encrypted-media; picture-in-picture; fullscreen"
+                            allowfullscreen
+                            src={media.src}
+                        />
+                    )}
+                </Show>
+                <a href={props.url} target="_blank" rel="noopener noreferrer"
+                    class="text-highlight-strong self-start break-all text-xs font-semibold hover:underline">
+                    Open on {hostname()} <span aria-hidden="true">&nearr;</span>
+                </a>
+            </div>
+        )
     }
 
     return (
