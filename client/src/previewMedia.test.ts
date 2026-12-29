@@ -27,3 +27,20 @@ describe('previewMedia', () => {
         expect(previewMedia(src)).toEqual({ kind, src })
     })
 })
+
+describe('public social posts', () => {
+    it.each([
+        ['www.instagram.com/reels/Ab-123_/?igsh=123', 'https://www.instagram.com/reel/Ab-123_/embed/'],
+        ['www.tiktok.com/@name/video/7123456789012345678?share=1', 'https://www.tiktok.com/player/v1/7123456789012345678'],
+        ['old.reddit.com/r/books/comments/abcd12/title/?utm_source=test', 'https://embed.reddit.com/r/books/comments/abcd12/title/?embed=true&ref_source=embed&ref=share'],
+    ])('uses only the provider post identity for %s', (path, src) => {
+        expect(previewMedia('https://' + path)?.src).toBe(src)
+    })
+
+    it.each(['reddit.com/r/books/s/123', 'redd.it/abc', 'vm.tiktok.com/ABC/', 'www.tiktok.com/t/123'])(
+        'waits for the resolved URL of %s', path => expect(previewMedia('https://' + path)?.kind).toBe('share'),
+    )
+    it.each(['instagram.com/accounts/login', 'tiktok.com/@example', 'tiktok.com.example/@name/video/123', 'reddit.com/r/books'])(
+        'leaves %s as an ordinary preview', path => expect(previewMedia('https://' + path)).toBeUndefined(),
+    )
+})

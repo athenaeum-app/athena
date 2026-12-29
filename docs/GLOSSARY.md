@@ -64,9 +64,10 @@ the writer chose, not the one they happen to be reading.
 _Avoid_: tag affinity, related tags, co-occurrence matrix.
 
 **Link preview**:
-A preview of a URL in moment content or chat. YouTube videos, public X posts
-and direct video, audio and image links load from the source in the reader's
-browser. Other links show server-scraped metadata (title, description, image)
+A preview of a URL in moment content or chat. YouTube videos, public posts on
+X, Reddit, Instagram and TikTok, and direct video, audio and image links load
+from the source in the reader's browser. Links to pages can also show
+server-scraped metadata (title, description, image)
 cached in the `link_previews` table with a TTL. Rendered either
 as a stack of cards after the body (the default) or, with the inline preference
 on, in place of the URL that produced it, with the content resuming below.

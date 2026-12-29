@@ -144,6 +144,7 @@ type Asset struct {
 
 // LinkPreview is cached metadata for a URL referenced in moment content.
 type LinkPreview struct {
+	ResolvedURL string    `json:"resolved_url,omitempty"`
 	URL         string    `json:"url"`
 	Title       string    `json:"title"`
 	Description string    `json:"description"`

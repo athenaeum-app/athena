@@ -145,7 +145,7 @@ export const FocusedMomentModal: Component<{
                     </button>
                 </div>
 
-                <div class="overflow-y-auto p-8">
+                <div class="overflow-y-auto px-4 py-8 sm:px-8">
                     <Show
                         when={!failed()}
                         fallback={
@@ -157,11 +157,11 @@ export const FocusedMomentModal: Component<{
                     >
                         <Show when={moment()} fallback={<p class="text-sub py-12 text-center text-sm">Loading…</p>}>
                             {(m) => (
-                                <div class="flex flex-col gap-3 pr-10">
+                                <div class="flex flex-col gap-3">
                                     <Show when={archiveName()}>
-                                        <span class="text-highlight-strong text-[10px] font-bold uppercase tracking-widest">[ {archiveName()} ]</span>
+                                        <span class="text-highlight-strong pr-36 text-[10px] font-bold uppercase tracking-widest break-words">[ {archiveName()} ]</span>
                                     </Show>
-                                    <span class="text-sub text-sm font-semibold tracking-wider">{formatDate(m().timestamp)}</span>
+                                    <span class="text-sub text-sm font-semibold tracking-wider" classList={{ 'pr-36': !archiveName() }}>{formatDate(m().timestamp)}</span>
                                     <Show when={m().pinned}>
                                         <span class="text-highlight-strongest flex items-center gap-1 text-xs font-bold uppercase tracking-wide">
                                             <span class="material-symbols-outlined text-sm">push_pin</span>

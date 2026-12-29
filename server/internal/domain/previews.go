@@ -16,9 +16,9 @@ import (
 func GetLinkPreview(url string) (*models.LinkPreview, error) {
 	preview := &models.LinkPreview{}
 	err := db.DB.QueryRow(
-		`SELECT url, title, description, image_url, scraped_at FROM link_previews WHERE url = ?`,
+		`SELECT url, title, description, image_url, scraped_at, resolved_url FROM link_previews WHERE url = ?`,
 		url,
-	).Scan(&preview.URL, &preview.Title, &preview.Description, &preview.ImageURL, &preview.ScrapedAt)
+	).Scan(&preview.URL, &preview.Title, &preview.Description, &preview.ImageURL, &preview.ScrapedAt, &preview.ResolvedURL)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -35,14 +35,15 @@ func GetLinkPreview(url string) (*models.LinkPreview, error) {
 // SaveLinkPreview upserts a link preview row.
 func SaveLinkPreview(preview *models.LinkPreview) error {
 	_, err := db.DB.Exec(
-		`INSERT INTO link_previews (url, title, description, image_url, scraped_at)
-		 VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO link_previews (url, title, description, image_url, scraped_at, resolved_url)
+		 VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(url) DO UPDATE SET
+		   resolved_url = excluded.resolved_url,
 		   title = excluded.title,
 		   description = excluded.description,
 		   image_url = excluded.image_url,
 		   scraped_at = excluded.scraped_at`,
-		preview.URL, preview.Title, preview.Description, preview.ImageURL, preview.ScrapedAt,
+		preview.URL, preview.Title, preview.Description, preview.ImageURL, preview.ScrapedAt, preview.ResolvedURL,
 	)
 	if err != nil {
 		return fmt.Errorf("save link preview %s: %w", preview.URL, err)

@@ -3,14 +3,53 @@ import { api } from '../api'
 import { prefs } from '../prefs'
 import { findBareUrls } from '../linkPreviews'
 import { viewportWidth } from '../viewport'
-import { previewMedia } from '../previewMedia'
+import { previewMedia, type PreviewMedia } from '../previewMedia'
 
 interface LinkPreviewData {
+    resolved_url?: string
     url: string
     title: string
     description: string
     image_url: string
     scraped_at: string
+}
+
+const frames = {
+    youtube: ['YouTube video', 'aspect-video min-h-[200px] bg-black'],
+    post: ['X (Twitter) post', 'max-w-[550px] h-[min(60vh,540px)]'],
+    reddit: ['Reddit post', 'max-w-[640px] h-[min(65vh,540px)]'],
+    instagram: ['Instagram post or Reel', 'max-w-[430px] aspect-[9/18] bg-white'],
+    tiktok: ['TikTok post', 'max-w-[390px] aspect-[9/16] bg-black'],
+} as const
+
+function ProviderFrame(props: { media: PreviewMedia }) {
+    const { kind, src } = props.media
+    if (kind === 'video' || kind === 'image' || kind === 'audio' || kind === 'share') return null
+    const [title, size] = frames[kind]
+    let frame!: HTMLIFrameElement
+    if (kind === 'post' || kind === 'instagram' || kind === 'reddit') {
+        const origin = new URL(src).origin
+        const resize = (event: MessageEvent) => {
+            if (event.origin !== origin || event.source !== frame.contentWindow) return
+            let data = event.data
+            if (typeof data === 'string') {
+                try { data = JSON.parse(data) } catch { return }
+            }
+            const message = data?.['twttr.embed']
+            const height = kind === 'post' && message?.method === 'twttr.private.resize'
+                ? message.params?.[0]?.height
+                : kind === 'instagram' && data?.type === 'MEASURE' ? data.details?.height
+                : kind === 'reddit' && data?.type === 'resize.embed' ? data.data?.height : undefined
+            if (Number.isFinite(height) && height > 0) frame.style.height = Math.min(2400, Math.ceil(height)) + 'px'
+        }
+        window.addEventListener('message', resize)
+        onCleanup(() => window.removeEventListener('message', resize))
+    }
+    return (
+        <iframe ref={frame} title={title} class={`mx-auto w-full rounded-lg border-0 ${size}`}
+            loading="lazy" referrerpolicy="strict-origin" allow="encrypted-media; picture-in-picture; fullscreen"
+            allowfullscreen src={src} />
+    )
 }
 
 // How much room a card is being given, which decides where its image goes.
@@ -93,19 +132,10 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
     if (media) {
         const [unavailableMedia, setUnavailableMedia] = createSignal(false)
         const unavailable = () => setUnavailableMedia(true)
-        let frame: HTMLIFrameElement | undefined
-        if (media.kind === 'post') {
-            // The post can change height after its images or fonts load.
-            const resize = (event: MessageEvent) => {
-                if (!frame || event.origin !== 'https://platform.twitter.com' || event.source !== frame.contentWindow) return
-                const message = event.data?.['twttr.embed']
-                const height = message?.params?.[0]?.height
-                if (message?.method === 'twttr.private.resize' && Number.isFinite(height) && height > 0) {
-                    frame.style.height = Math.min(2400, Math.ceil(height)) + 'px'
-                }
-            }
-            window.addEventListener('message', resize)
-            onCleanup(() => window.removeEventListener('message', resize))
+        const destination = () => {
+            if (media.kind !== 'share') return media
+            const resolved = previewMedia(preview()?.resolved_url || '')
+            return resolved?.kind === 'reddit' || resolved?.kind === 'tiktok' ? resolved : undefined
         }
         return (
             <div
@@ -124,16 +154,9 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
                         <img class="max-h-[65vh] w-full rounded-lg object-contain" loading="lazy" referrerpolicy="no-referrer"
                             alt={`Image from ${hostname()}`} src={media.src} onError={unavailable} />
                     ) : (
-                        <iframe
-                            ref={frame}
-                            title={media.kind === 'youtube' ? 'YouTube video' : 'X (Twitter) post'}
-                            class={`mx-auto w-full rounded-lg border-0 ${media.kind === 'youtube' ? 'aspect-video min-h-[200px] bg-black' : 'max-w-[550px] h-[min(60vh,540px)]'}`}
-                            loading="lazy"
-                            referrerpolicy="strict-origin"
-                            allow="encrypted-media; picture-in-picture; fullscreen"
-                            allowfullscreen
-                            src={media.src}
-                        />
+                        <Show when={destination()} keyed>
+                            {post => <ProviderFrame media={post} />}
+                        </Show>
                     )}
                 </Show>
                 <a href={props.url} target="_blank" rel="noopener noreferrer"
@@ -217,8 +240,10 @@ export const LinkPreviewRow: Component<{ urls: string[] }> = (props) => {
     // Reserve room for player controls even when the preference allows more.
     const perRow = () => {
         const limit = Math.min(props.urls.length, prefs().inlineLinkPreviewsPerRow, affordable())
-        if (!props.urls.some(url => previewMedia(url))) return limit
-        return Math.min(limit, Math.max(1, Math.floor((width() + 8) / 260)))
+        const media = props.urls.map(previewMedia)
+        if (!media.some(Boolean)) return limit
+        const minimum = media.some(item => item && ['share', 'tiktok', 'instagram', 'reddit'].includes(item.kind)) ? 350 : 260
+        return Math.min(limit, Math.max(1, Math.floor((width() + 8) / minimum)))
     }
 
     // Matches gap-2 below. Kept in the basis so N cards plus their gaps come to

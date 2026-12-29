@@ -1,5 +1,5 @@
 export interface PreviewMedia {
-    kind: 'youtube' | 'post' | 'video' | 'audio' | 'image'
+    kind: 'youtube' | 'post' | 'video' | 'audio' | 'image' | 'reddit' | 'instagram' | 'tiktok' | 'share'
     src: string
 }
 
@@ -35,6 +35,25 @@ export function previewMedia(link: string): PreviewMedia | undefined {
         const id = path.match(/^\/(?:\w+|i\/web)\/status(?:es)?\/(\d{1,20})(?:\/|$)/)?.[1]
         if (id) return { kind: 'post', src: 'https://platform.twitter.com/embed/Tweet.html?dnt=true&hideThread=true&id=' + id }
         return
+    }
+    if (['instagram.com', 'm.instagram.com'].includes(host)) {
+        const match = path.match(/^\/(?:[\w.]+\/)?(reels?|p)\/([\w-]+)(?:\/|$)/)
+        if (!match) return
+        const type = match[1] === 'p' ? 'p' : 'reel'
+        return { kind: 'instagram', src: 'https://www.instagram.com/' + type + '/' + match[2] + '/embed/' }
+    }
+    if (['tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'].includes(host)) {
+        const id = path.match(/^\/(?:@[\w.]+\/(?:video|photo)|v|player\/v1|embed\/v2)\/(\d{1,20})(?:\.html)?(?:\/|$)/)?.[1]
+        if (id) return { kind: 'tiktok', src: 'https://www.tiktok.com/player/v1/' + id }
+        if (/^\/t\/[\w-]+/.test(path) || /^(vm|vt)\./.test(host)) return { kind: 'share', src: link }
+        return
+    }
+    if (['reddit.com', 'old.reddit.com', 'new.reddit.com', 'm.reddit.com', 'redd.it'].includes(host)) {
+        if (/^\/(?:r\/\w+\/)?s\/[\w-]+/.test(path) || (host === 'redd.it' && /^\/[a-z0-9]+\/?$/i.test(path))) {
+            return { kind: 'share', src: link }
+        }
+        const post = path.match(/^\/(?:(?:r|user)\/\w[\w-]*\/)?comments\/[a-z0-9]+(?:\/[\w%-]+){0,2}\/?$/i)
+        if (post) return { kind: 'reddit', src: 'https://embed.reddit.com' + path + '?embed=true&ref_source=embed&ref=share' }
     }
     if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(path)) return { kind: 'video', src: link }
     if (/\.(mp3|m4a|wav|ogg|oga|opus|flac|aac)$/i.test(path)) return { kind: 'audio', src: link }

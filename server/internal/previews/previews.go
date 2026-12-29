@@ -4,6 +4,7 @@
 package previews
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -48,7 +49,8 @@ func Scrape(rawURL string) (*models.LinkPreview, error) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	destination := postDestination(parsed, resp.Request.URL)
+	if resp.StatusCode != http.StatusOK && destination == "" {
 		return nil, fmt.Errorf("fetch failed: %s", resp.Status)
 	}
 
@@ -61,13 +63,75 @@ func Scrape(rawURL string) (*models.LinkPreview, error) {
 	}
 
 	preview := &models.LinkPreview{
-		URL:       rawURL,
-		ScrapedAt: time.Now(),
+		ResolvedURL: destination,
+		URL:         rawURL,
+		ScrapedAt:   time.Now(),
 	}
 
-	extractMeta(doc, preview)
+	if resp.StatusCode == http.StatusOK {
+		extractMeta(doc, preview)
+	}
+	if preview.ImageURL == "" {
+		fillVideoDetails(parsed, preview)
+	}
 
 	return preview, nil
+}
+
+// Some video pages send a generic site description to non-browser clients.
+// Only use the provider's text and thumbnail, never its executable HTML.
+func fillVideoDetails(link *url.URL, preview *models.LinkPreview) {
+	var endpoint string
+	switch strings.TrimPrefix(strings.ToLower(link.Host), "www.") {
+	case "youtube.com", "m.youtube.com", "youtu.be", "music.youtube.com":
+		endpoint = "https://www.youtube.com/oembed?format=json&url="
+	case "tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com":
+		endpoint = "https://www.tiktok.com/oembed?url="
+	default:
+		return
+	}
+	target := preview.URL
+	if preview.ResolvedURL != "" {
+		target = preview.ResolvedURL
+	}
+	response, err := client.Get(endpoint + url.QueryEscape(target))
+	if err != nil {
+		return
+	}
+	defer response.Body.Close()
+	var details struct {
+		Title  string `json:"title"`
+		Author string `json:"author_name"`
+		Image  string `json:"thumbnail_url"`
+	}
+	if response.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(response.Body, 65536)).Decode(&details) == nil && details.Title != "" {
+		preview.Title = details.Title
+		preview.Description = details.Author
+		preview.ImageURL = details.Image
+	}
+}
+
+// Shared links often redirect to a post with tracking or session parameters.
+// Keep only the public path, even when the destination declines metadata.
+func postDestination(original, final *url.URL) string {
+	if original.Path == final.Path && original.Host == final.Host {
+		return ""
+	}
+	source := strings.TrimPrefix(strings.ToLower(original.Host), "www.")
+	host := strings.TrimPrefix(strings.ToLower(final.Host), "www.")
+	switch source {
+	case "vm.tiktok.com", "vt.tiktok.com", "tiktok.com", "m.tiktok.com":
+		if host != "tiktok.com" && host != "m.tiktok.com" {
+			return ""
+		}
+	case "redd.it", "reddit.com", "old.reddit.com", "new.reddit.com", "m.reddit.com":
+		if host != "reddit.com" && host != "old.reddit.com" {
+			return ""
+		}
+	default:
+		return ""
+	}
+	return "https://" + host + final.EscapedPath()
 }
 
 func extractMeta(doc *html.Node, preview *models.LinkPreview) {

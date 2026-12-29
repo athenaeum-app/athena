@@ -465,6 +465,9 @@ components:
       type: object
       required: [url, title, description, image_url, scraped_at]
       properties:
+        resolved_url:
+          type: string
+          format: uri
         url:
           type: string
           format: uri

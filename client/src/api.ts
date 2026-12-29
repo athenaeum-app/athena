@@ -437,7 +437,7 @@ export const api = {
 
     // Link previews
     getPreview: (url: string) =>
-        request<{ url: string; title: string; description: string; image_url: string; scraped_at: string }>(`/api/v1/previews?url=${encodeURIComponent(url)}`),
+        request<{ url: string; resolved_url?: string; title: string; description: string; image_url: string; scraped_at: string }>(`/api/v1/previews?url=${encodeURIComponent(url)}`),
 
     // Member-visible user directory (id + username only), for resolving
     // author/actor IDs to names in chat, the audit log, and canvas.
