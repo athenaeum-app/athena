@@ -1,6 +1,6 @@
 {
     "name": "athena-client",
-  "version": "2.37.4",
+  "version": "2.38.0",
     "description": "Athena desktop launcher",
     "license": "AGPL-3.0-only",
     "private": true,
