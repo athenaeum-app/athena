@@ -22,7 +22,7 @@ interface LinkPreviewData {
 export type PreviewLayout = 'compact' | 'wide' | 'tile'
 
 const SHELL: Record<PreviewLayout, string> = {
-    compact: 'max-w-md flex-col gap-2 p-3',
+    compact: 'mx-auto w-full max-w-md flex-col gap-2 p-3',
     wide: 'w-full flex-col gap-2 p-3',
     tile: 'h-full w-full flex-col gap-2 p-2',
 }
@@ -92,7 +92,7 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
                         <iframe
                             ref={frame}
                             title={media.kind === 'youtube' ? 'YouTube video' : 'X (Twitter) post'}
-                            class={`w-full rounded-lg border-0 ${media.kind === 'youtube' ? 'aspect-video min-h-[200px] bg-black' : 'h-[min(60vh,540px)] bg-white'}`}
+                            class={`mx-auto w-full rounded-lg border-0 ${media.kind === 'youtube' ? 'aspect-video min-h-[200px] bg-black' : 'max-w-[550px] h-[min(60vh,540px)]'}`}
                             loading="lazy"
                             referrerpolicy="strict-origin"
                             allow="encrypted-media; picture-in-picture; fullscreen"
@@ -190,13 +190,26 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
 // leaving a ragged gap: four links at three per row give a row of three and one
 // full-width card, not three and a stub.
 export const LinkPreviewRow: Component<{ urls: string[] }> = (props) => {
+    let row!: HTMLDivElement
+    const [width, setWidth] = createSignal(0)
+    onMount(() => {
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+        observer.observe(row)
+        onCleanup(() => observer.disconnect())
+    })
     // The pref is a ceiling, not a promise. Three cards across a phone are three
     // columns of ellipsis, so the row also has to fit the screen it is on. The
     // divisor is the narrowest a card can get and still show a title; the feed
     // column is only a fraction of the viewport, which is why it is this large.
     const affordable = () => Math.max(1, Math.floor(viewportWidth() / 480))
-    const perRow = () =>
-        Math.min(props.urls.length, prefs().inlineLinkPreviewsPerRow, affordable())
+    // The same desktop viewport can contain a narrow chat or a wide reader.
+    // Reserve room for player controls even when the preference allows more.
+    const perRow = () => {
+        const limit = Math.min(props.urls.length, prefs().inlineLinkPreviewsPerRow, affordable())
+        if (!props.urls.some(url => previewMedia(url))) return limit
+        return Math.min(limit, Math.max(1, Math.floor((width() + 8) / 260)))
+    }
 
     // Matches gap-2 below. Kept in the basis so N cards plus their gaps come to
     // exactly one row rather than wrapping one card early.
@@ -214,7 +227,7 @@ export const LinkPreviewRow: Component<{ urls: string[] }> = (props) => {
     }
 
     return (
-        <div class="flex w-full flex-wrap items-stretch gap-2" data-testid="link-preview-row">
+        <div ref={row} class="flex w-full flex-wrap items-stretch gap-2" data-testid="link-preview-row">
             <For each={props.urls}>
                 {(url, i) => (
                     <div class="min-w-0 flex" style={{ flex: `1 1 ${basis()}` }}>

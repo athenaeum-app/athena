@@ -214,6 +214,36 @@ for (const phone of [false, true]) {
     test.describe(phone ? 'phone reader' : 'desktop feed', () => {
         test.use({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: phone })
 
+        test('social previews center and wrap within the available column', async ({ page }) => {
+            await signIn(page)
+            await stubPreviews(page)
+            await setInlinePref(page, true, 3)
+            const title = phone ? 'Phone posts' : 'Desktop posts'
+            await page.route('https://platform.twitter.com/**', route => route.fulfill({
+                contentType: 'text/html', body: '<p>Public post</p>',
+            }))
+            await seed(page, title, [1, 2, 3, 4].map(id => 'https://x.com/example/status/' + id).join(' '))
+            await page.goto('/')
+            if (phone) await page.getByRole('heading', { name: title }).tap()
+            const row = (phone ? page : momentCard(page, title)).getByTestId('link-preview-row')
+            const cards = row.getByTestId('link-preview')
+            await expect(cards).toHaveCount(4)
+            for (const [width, columns] of phone ? [[0, 1]] : [[850, 3], [560, 2], [370, 1]]) {
+                if (width) await row.evaluate((element, value) => element.style.width = value + 'px', width)
+                await expect.poll(() => cards.evaluateAll(elements => {
+                    const top = elements[0].getBoundingClientRect().top
+                    return elements.filter(element => element.getBoundingClientRect().top === top).length
+                })).toBe(columns)
+                for (const card of await cards.all()) {
+                    const box = (await card.boundingBox())!
+                    const frame = (await card.locator('iframe').boundingBox())!
+                    expect(frame.width).toBeLessThanOrEqual(Math.min(550, box.width))
+                    expect(frame.x + frame.width / 2).toBeCloseTo(box.x + box.width / 2, 0)
+                }
+                if (columns === 3) await expect(cards.last()).toHaveAttribute('data-layout', 'wide')
+            }
+        })
+
         test('media stays inside the link preview with a separate source link', async ({ page }) => {
             await signIn(page)
             await stubPreviews(page)
