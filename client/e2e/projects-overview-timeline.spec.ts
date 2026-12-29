@@ -47,6 +47,15 @@ async function seed(page: Page, title: string): Promise<void> {
     })
     const dates = [-3, 0, 5, 40]
     for (let i = 0; i < dates.length; i++) await patch(page, `/api/v1/project-cards/${cards[i].id}`, { due_at: day(dates[i]) })
+
+    // Other specs leave projects in the shared library. They can fill the
+    // overview's capped panels and put an unrelated milestone first.
+    await page.route('**/api/v1/projects', async route => {
+        if (route.request().method() !== 'GET') return route.continue()
+        const response = await route.fetch()
+        const projects: { id: string }[] = await response.json()
+        await route.fulfill({ response, json: projects.filter(item => item.id === project.id) })
+    })
 }
 
 for (const shell of [
