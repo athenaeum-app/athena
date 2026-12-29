@@ -284,7 +284,7 @@ for (const phone of [false, true]) {
             await signIn(page)
             await stubPreviews(page)
             await setInlinePref(page, phone)
-            const title = phone ? 'Phone media' : 'Desktop media'
+            const title = phone ? 'Linked clips on phone' : 'Linked clips on desktop'
             const video = 'https://youtu.be/abc-123_456'
             await page.route('https://www.youtube-nocookie.com/**', route => route.fulfill({
                 contentType: 'text/html', body: '<body style="color:white">YouTube player</body>',

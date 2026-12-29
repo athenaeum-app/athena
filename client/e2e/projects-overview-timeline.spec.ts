@@ -113,7 +113,7 @@ for (const shell of [
             expect(strays).toEqual([])
 
             // A card opens the card itself, wherever it was clicked from.
-            await page.getByRole('button', { name: new RegExp(`${title} today`) }).click()
+            await timeline.getByRole('button', { name: new RegExp(`${title} today`) }).click()
             const card = page.getByTestId('project-card-modal')
             await expect(card).toBeVisible()
             // The title is an editable field, so it is read as a value.

@@ -211,7 +211,7 @@ test.describe('hover reveals survive on a pointer', () => {
         await btn.click()
 
         await expect(btn).toHaveText('COPIED!')
-        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('const copied = true\n')
+        expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe('const copied = true\n')
         // It goes back to offering the copy rather than staying on the report.
         await expect(btn).toHaveText('COPY', { timeout: 4000 })
     })

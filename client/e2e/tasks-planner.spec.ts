@@ -33,7 +33,7 @@ const DAILY_LIST = 'Every day'
 const DAILY_ITEM = 'Take the vitamins'
 const SECOND_DAILY_ITEM = 'Water the ferns'
 const PROJECT = 'The reading room'
-const CARD = 'Plane the door'
+const CARD = 'Refinish the reading room door'
 
 // Idempotent: the throwaway database is wiped once per run, not per test.
 async function seed(page: Page) {
@@ -123,18 +123,18 @@ for (const [name, viewport, mobile] of [
 
             // Everything, which is the point: a chore beside a project's card,
             // plus the daily list's items on today.
-            await expect(planner(page).getByTestId('agenda-task').first()).toContainText(CHORE)
-            await expect(planner(page).getByTestId('agenda-card').first()).toContainText(CARD)
+            await expect(planner(page).getByTestId('agenda-task').filter({ hasText: CHORE })).toBeVisible()
+            await expect(planner(page).getByTestId('agenda-card').filter({ hasText: CARD })).toBeVisible()
             await expect(planner(page).getByTestId('agenda-day').first()).toContainText(DAILY_ITEM)
 
             await scope(page, 'Tasks').click()
             await expect(planner(page).getByTestId('agenda-card')).toHaveCount(0)
-            await expect(planner(page).getByTestId('agenda-task').first()).toContainText(CHORE)
+            await expect(planner(page).getByTestId('agenda-task').filter({ hasText: CHORE })).toBeVisible()
             await expect(planner(page).getByTestId('agenda-day').first()).toContainText(DAILY_ITEM)
 
             await scope(page, 'Projects').click()
             await expect(planner(page).getByTestId('agenda-task')).toHaveCount(0)
-            await expect(planner(page).getByTestId('agenda-card').first()).toContainText(CARD)
+            await expect(planner(page).getByTestId('agenda-card').filter({ hasText: CARD })).toBeVisible()
 
             // Kept, like every other view choice here.
             await page.reload()
