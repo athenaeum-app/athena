@@ -244,6 +244,42 @@ for (const phone of [false, true]) {
             }
         })
 
+        test('Reddit, Reels and shared TikTok links use centered provider frames', async ({ page }) => {
+            await signIn(page)
+            await setInlinePref(page, true)
+            const title = phone ? 'Phone providers' : 'Desktop providers'
+            const links = ['https://www.reddit.com/r/books/comments/abc/title/', 'https://www.instagram.com/reel/Test123/',
+                'https://vm.tiktok.com/ABC/']
+            await seed(page, title, links.join(' '))
+            await page.route('**/api/v1/previews*', route => {
+                const url = new URL(route.request().url()).searchParams.get('url')
+                return route.fulfill({ json: { url, title: 'Example post', description: 'Example description',
+                    resolved_url: url === links[2] ? 'https://www.tiktok.com/@books/video/123' : undefined } })
+            })
+            for (const host of ['embed.reddit.com', 'www.instagram.com', 'www.tiktok.com']) {
+                await page.route('https://' + host + '/**', route => route.fulfill({
+                    contentType: 'text/html', body: '<p>Sample content</p>',
+                }))
+            }
+            await page.goto('/')
+            if (phone) await page.getByRole('heading', { name: title }).tap()
+            const reader = phone ? page : momentCard(page, title)
+            const cards = reader.getByTestId('link-preview')
+            await expect(cards).toHaveCount(3)
+            const expected = ['https://embed.reddit.com/r/books/comments/abc/title/?embed=true&ref_source=embed&ref=share',
+                'https://www.instagram.com/reel/Test123/embed/', 'https://www.tiktok.com/player/v1/123']
+            for (let i = 0; i < links.length; i++) {
+                const card = cards.nth(i)
+                await expect(card.locator('iframe')).toHaveAttribute('src', expected[i])
+                await expect(card.getByRole('link')).toHaveAttribute('href', links[i])
+                await expect(card).toContainText('Example description')
+                const bounds = (await card.boundingBox())!
+                const frame = (await card.locator('iframe').boundingBox())!
+                expect(frame.x + frame.width / 2).toBeCloseTo(bounds.x + bounds.width / 2, 0)
+                expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+            }
+        })
+
         test('media stays inside the link preview with a separate source link', async ({ page }) => {
             await signIn(page)
             await stubPreviews(page)
