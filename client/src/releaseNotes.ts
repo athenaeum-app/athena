@@ -13,7 +13,13 @@ const assetCleanupNotes = [
 // Entries are written by hand and are optional: a version that is not listed
 // here shows nothing at all, so a release with nothing worth saying costs
 // nothing. AGENTS.md covers who writes an entry and who approves the wording.
+// Keep notes short and conversational. Readers want to know what they can
+// do and what changed for them. Leave technical details in the commit history.
 export const RELEASE_NOTES: Record<string, string[]> = {
+    '2.39.0': [
+        'Catch up on Reddit, Reels, and TikTok right in Athena. Link previews got their thumbnails and details back, too.',
+        'Chat keeps your spot as you scroll. Jump back to any message, then tap Jump to latest when you’re done.',
+    ],
     '2.38.0': ['Play YouTube videos, watch or listen to linked media, and read public X (Twitter) posts directly in link previews. You can still open the original link.'],
     '2.37.4': ['Daily task lists are now called routine lists, since they can run every day or on a selected weekday.'],
     '2.37.3': ['Fixed garbled placeholder text in the To-Do Board.'],
