@@ -114,6 +114,10 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     // page of it is currently loading.
     const [loadingOlder, setLoadingOlder] = createSignal(false)
     const [hasMoreOlder, setHasMoreOlder] = createSignal(false)
+    const [hasNewer, setHasNewer] = createSignal(false)
+    let loadingNewer = false
+    let windowVersion = 0
+    let jumpRequest = 0
     const [editingId, setEditingId] = createSignal<string | null>(null)
     const [editDraft, setEditDraft] = createSignal('')
     // Search over the whole history, server-side (see api.listChat's `q`).
@@ -144,7 +148,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     // even though the user never touched the scrollbar.
     let ownScroll = false
     const scrollToBottom = () => {
-        if (!scrollRef) return
+        if (!scrollRef || !stickToBottom) return
         ownScroll = true
         scrollRef.scrollTop = scrollRef.scrollHeight
         requestAnimationFrame(() => {
@@ -168,24 +172,27 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     // pushed past it, which is why opening chat left you partway up the
     // scrollback. Re-pin whenever the content resizes instead.
     let stickToBottom = true
-    let anchor: { id: string; offset: number } | undefined
-    const rememberPosition = () => {
+    let anchor: { id: string; offset: number; scrollTop: number } | undefined
+    const rememberPosition = (target?: HTMLElement) => {
         if (!scrollRef || !listRef || stickToBottom) {
             anchor = undefined
             return
         }
         const top = scrollRef.getBoundingClientRect().top
+        const middleOfView = top + scrollRef.clientHeight / 2
         const rows = listRef.children
         let low = 0
         let high = rows.length
         while (low < high) {
             const middle = (low + high) >>> 1
-            if (rows[middle].getBoundingClientRect().bottom <= top) low = middle + 1
+            if (rows[middle].getBoundingClientRect().bottom <= middleOfView) low = middle + 1
             else high = middle
         }
         while (low < rows.length && !rows[low].hasAttribute('data-message-id')) low++
-        const row = rows[low] as HTMLElement | undefined
-        anchor = row ? { id: row.dataset.messageId!, offset: row.getBoundingClientRect().top - top } : undefined
+        const row = target ?? rows[low] as HTMLElement | undefined
+        anchor = row ? {
+            id: row.dataset.messageId!, offset: row.getBoundingClientRect().top - top, scrollTop: scrollRef.scrollTop,
+        } : undefined
     }
 
     const restorePosition = () => {
@@ -195,6 +202,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         if (row) {
             const offset = row.getBoundingClientRect().top - scrollRef.getBoundingClientRect().top
             scrollRef.scrollTop += offset - anchor.offset
+            anchor.scrollTop = scrollRef.scrollTop
         } else rememberPosition()
     }
 
@@ -212,12 +220,14 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     const canSend = () => hasPermission(perms(), 9)
 
     const loadMessages = async () => {
+        const version = windowVersion
         setLoading(true)
         try {
             // The shared feed is what everyone else is already reading, so the
             // panel opens on the same window rather than fetching a second copy
             // of it.
             await refreshChatFeed()
+            if (version !== windowVersion) return
             const msgs = recentChat()
             setHasMoreOlder(msgs.length === CHAT_PAGE_SIZE)
             setMessages(msgs)
@@ -232,6 +242,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     // it while preserving the visual scroll position so the viewport doesn't
     // jump. Keyset cursor = the oldest message currently loaded.
     const loadOlder = async () => {
+        const version = windowVersion
         if (loadingOlder() || !hasMoreOlder()) return
         const oldest = messages()[0]
         if (!oldest) return
@@ -246,6 +257,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                 cursor_ts: oldest.created_at,
                 cursor_id: oldest.id,
             })
+            if (version !== windowVersion) return
             setHasMoreOlder(batch.length === CHAT_PAGE_SIZE)
             if (batch.length > 0) {
                 rememberPosition()
@@ -256,17 +268,55 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         } catch (err) {
             console.error('Failed to load older chat:', err)
         } finally {
-            setLoadingOlder(false)
+            if (version === windowVersion) setLoadingOlder(false)
+        }
+    }
+
+    const resetWindow = () => {
+        windowVersion++
+        anchor = undefined
+        setLoadingOlder(false)
+        loadingNewer = false
+    }
+    onCleanup(() => { jumpRequest++; windowVersion++ })
+
+    const latest = () => {
+        jumpRequest++
+        resetWindow()
+        setHasNewer(false)
+        setMessages(recentChat())
+        setHasMoreOlder(recentChat().length >= CHAT_PAGE_SIZE)
+        stickToBottom = true
+        requestAnimationFrame(scrollToBottom)
+    }
+
+    const loadNewer = async () => {
+        const newest = messages().at(-1)
+        if (!newest || loadingNewer || !hasNewer()) return
+        const version = windowVersion
+        loadingNewer = true
+        try {
+            const page = await api.listChat({
+                direction: 'newer', limit: CHAT_PAGE_SIZE, cursor_ts: newest.created_at, cursor_id: newest.id,
+            })
+            if (version !== windowVersion) return
+            setMessages(previous => [...previous, ...page.reverse()])
+            setHasNewer(page.length === CHAT_PAGE_SIZE)
+        } catch {
+            if (version === windowVersion) ui.toast('Could not load newer messages.', 'error')
+        } finally {
+            if (version === windowVersion) loadingNewer = false
         }
     }
 
     const onScroll = () => {
-        if (ownScroll) return
+        if (ownScroll || (anchor && scrollRef?.scrollTop === anchor.scrollTop)) return
         // Scrolling up is how you say "stop following the bottom", and coming
         // back down is how you say "resume".
-        stickToBottom = isAtBottom()
+        stickToBottom = !hasNewer() && isAtBottom()
         rememberPosition()
         if (scrollRef && scrollRef.scrollTop < 120) void loadOlder()
+        if (hasNewer() && isAtBottom()) void loadNewer()
     }
 
     // Reconcile the most-recent window from a poll (new / edited / deleted
@@ -280,7 +330,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     // animations). Preserve the existing object identity for anything whose
     // content is actually unchanged so <For> only touches real diffs.
     const mergeRecent = (fetchedAsc: ChatMessage[]) => {
-        if (fetchedAsc.length === 0) return
+        if (hasNewer() || fetchedAsc.length === 0) return
         const stick = isAtBottom()
         const first = fetchedAsc[0]
         const cutoff = new Date(first.created_at).getTime()
@@ -319,6 +369,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         setReplyTo(null)
         try {
             const msg = await api.sendChat(text, answering?.id)
+            if (hasNewer()) latest()
             applyLocal((prev) => [...prev, msg])
             // Sending is an unambiguous "I want to be at the latest".
             stickToBottom = true
@@ -392,15 +443,26 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
 
     // --- search ---
 
-    // One page of hits is as far as the panel goes: chat search is for finding
-    // a message you remember, and a query that matches more than fifty is a
-    // query to narrow rather than a list to page through.
     const SEARCH_LIMIT = 50
-    // How many older pages a jump will pull in before giving up. A hit from
-    // months back sits thousands of messages behind the newest window, and
-    // paging all of it in costs more than the answer is worth.
-    const JUMP_MAX_PAGES = 20
-
+    const [moreMatches, setMoreMatches] = createSignal(false)
+    const [loadingMatches, setLoadingMatches] = createSignal(false)
+    const earlierMatches = async () => {
+        const cursor = results().at(-1)
+        if (!cursor || loadingMatches()) return
+        setLoadingMatches(true)
+        try {
+            const page = await api.listChat({
+                q: query().trim(), limit: SEARCH_LIMIT, cursor_ts: cursor.created_at, cursor_id: cursor.id,
+            })
+            if (results().at(-1) !== cursor) return
+            setResults(previous => [...previous, ...page])
+            setMoreMatches(page.length === SEARCH_LIMIT)
+        } catch {
+            ui.toast('Could not load earlier matches.', 'error')
+        } finally {
+            setLoadingMatches(false)
+        }
+    }
     let searchTimer: ReturnType<typeof setTimeout> | undefined
     const runSearch = (text: string) => {
         setQuery(text)
@@ -421,6 +483,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                 // one: only the answer to what is in the box now counts.
                 if (wanted !== query().trim()) return
                 setResults(hits)
+                setMoreMatches(hits.length === SEARCH_LIMIT)
             } catch (err) {
                 console.error('Failed to search chat:', err)
                 if (wanted === query().trim()) setResults([])
@@ -448,43 +511,49 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         if (searchTimer) clearTimeout(searchTimer)
     })
 
-    // Walk older pages until the message is on the list, then put it under the
-    // reader's eye. The scrollback is the whole point of a jump: a message on
-    // its own says what was said, not what it was said about.
-    const jumpTo = async (id: string, whenLost: string) => {
-        let pages = 0
-        while (!messages().some((m) => m.id === id) && hasMoreOlder() && pages++ < JUMP_MAX_PAGES) {
-            await loadOlder()
-        }
-        if (!messages().some((m) => m.id === id)) {
-            ui.toast(whenLost, 'error')
-            return
+    // Fetch the target's neighborhood directly. Loading every intervening
+    // page would also mount every intervening player and image.
+    const jumpTo = async (id: string) => {
+        const request = ++jumpRequest
+        if (!messages().some(message => message.id === id)) {
+            try {
+                const page = (await api.listChat({ around_id: id, limit: CHAT_PAGE_SIZE + 1 })).reverse()
+                if (request !== jumpRequest) return
+                const index = page.findIndex(message => message.id === id)
+                if (index < 0) {
+                    ui.toast('That message is no longer available.', 'error')
+                    return
+                }
+                resetWindow()
+                stickToBottom = false
+                setHasMoreOlder(index >= CHAT_PAGE_SIZE / 2)
+                setHasNewer(page.length - index - 1 >= CHAT_PAGE_SIZE / 2)
+                setMessages(page)
+            } catch {
+                if (request === jumpRequest) ui.toast('Could not load that message. Try again.', 'error')
+                return
+            }
         }
         stickToBottom = false
         setFlashId(id)
         requestAnimationFrame(() => {
-            listRef?.querySelector(`[data-message-id="${id}"]`)?.scrollIntoView({ block: 'center' })
+            if (request !== jumpRequest) return
+            const target = listRef?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`)
+            target?.scrollIntoView({ block: 'center' })
+            rememberPosition(target ?? undefined)
         })
-        setTimeout(() => setFlashId((current) => (current === id ? null : current)), 2500)
+        setTimeout(() => setFlashId(current => current === id ? null : current), 2500)
     }
 
-    // Naming what still works: the words are on screen either way, and the copy
-    // control beside the result is how they leave with you.
     const jumpToResult = async (target: ChatMessage) => {
         closeSearch()
-        await jumpTo(target.id, 'That message is too far back to jump to. Copy it from the result instead.')
+        await jumpTo(target.id)
     }
 
-    // The other way in: a reply says what it answers, and the line is how you
-    // get back to it. There is nothing to copy from here, so the toast says
-    // only what happened.
     const jumpToAnswered = async (msg: ChatMessage) => {
-        if (!msg.reply_to_id) return
-        await jumpTo(msg.reply_to_id, 'That message is too far back in the conversation to jump to.')
+        if (msg.reply_to_id) await jumpTo(msg.reply_to_id)
     }
 
-    // What search definitely did for you is find the words, so they have to be
-    // takeable whether or not the jump can reach them.
     const copyResult = async (msg: ChatMessage) => {
         // The message as written, tokens and all: it is what was said, and it
         // pastes back into Athena as the same message. The line a result draws
@@ -568,6 +637,10 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
             <div class="bg-element border-element-accent flex items-center gap-2 border-b p-3">
                 <span class="material-symbols-outlined text-highlight text-xl">message</span>
                 <h2 class="text-main font-serif text-lg tracking-wide">Chat</h2>
+                <Show when={hasNewer() && !searchOpen()}>
+                    <button class="text-highlight-strong mx-auto text-xs font-bold hover:cursor-pointer hover:underline"
+                        onClick={latest}>Jump to latest</button>
+                </Show>
                 <Show
                     when={searchOpen()}
                     fallback={
@@ -820,7 +893,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                         <Show when={results().length > 0} fallback={<p class="text-sub/60 text-center text-sm italic">No messages match that.</p>}>
                             <p class="text-sub/70 mb-2 text-[11px] font-bold uppercase tracking-widest">
                                 {results().length}
-                                {results().length === SEARCH_LIMIT ? '+' : ''} {results().length === 1 ? 'match' : 'matches'}
+                                {moreMatches() ? '+' : ''} {results().length === 1 ? 'match' : 'matches'}
                             </p>
                             <div class="flex flex-col gap-1">
                                 <For each={results()}>
@@ -868,6 +941,12 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                                         </div>
                                     )}
                                 </For>
+                                <Show when={moreMatches()}>
+                                    <button class="text-highlight-strong py-3 text-sm font-semibold hover:underline"
+                                        disabled={loadingMatches()} onClick={earlierMatches}>
+                                        {loadingMatches() ? 'Loading...' : 'Show earlier matches'}
+                                    </button>
+                                </Show>
                             </div>
                         </Show>
                     </Show>

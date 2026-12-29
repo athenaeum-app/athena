@@ -1533,6 +1533,17 @@ paths:
             maximum: 500
             default: 50
           description: Page size (clamped to 1..500).
+        - name: around_id
+          in: query
+          schema:
+            type: string
+          description: Return the named chat message and its neighbors, newest first.
+        - name: direction
+          in: query
+          schema:
+            type: string
+            enum: [newer, older]
+          description: With a cursor, choose the nearest newer or older messages. Defaults to older.
         - name: cursor_ts
           in: query
           required: false

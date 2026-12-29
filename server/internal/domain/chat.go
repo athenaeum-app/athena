@@ -67,6 +67,43 @@ func GetChatMessage(id string) (*models.ChatMessage, error) {
 // ListChatMessages returns a page of non-deleted chat messages ordered by
 // created_at DESC. cursor nil means first page.
 func ListChatMessages(cursor *ChatCursor, limit int) ([]models.ChatMessage, error) {
+	return chatPage(cursor, limit, false)
+}
+
+// ListNewerChatMessages starts just after the cursor, still returning the
+// page newest first so the client can use the same wire order both ways.
+func ListNewerChatMessages(cursor *ChatCursor, limit int) ([]models.ChatMessage, error) {
+	return chatPage(cursor, limit, true)
+}
+
+func ChatAround(id string, limit int) ([]models.ChatMessage, error) {
+	target, err := GetChatMessage(id)
+	if err != nil || target == nil || target.DeletedAt != nil {
+		return []models.ChatMessage{}, err
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 50
+	}
+	cursor := &ChatCursor{CreatedAt: target.CreatedAt, ID: id}
+	var messages []models.ChatMessage
+	if count := (limit - 1) / 2; count > 0 {
+		messages, err = ListNewerChatMessages(cursor, count)
+		if err != nil {
+			return nil, err
+		}
+	}
+	messages = append(messages, *target)
+	if limit > 1 {
+		older, err := ListChatMessages(cursor, limit/2)
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, older...)
+	}
+	return messages, nil
+}
+
+func chatPage(cursor *ChatCursor, limit int, newer bool) ([]models.ChatMessage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
@@ -75,11 +112,18 @@ func ListChatMessages(cursor *ChatCursor, limit int) ([]models.ChatMessage, erro
 	      FROM chat_messages
 	      WHERE deleted_at IS NULL`
 	args := []any{}
-	if cursor != nil {
+	if newer && cursor != nil {
+		query += ` AND (created_at > ? OR (created_at = ? AND id > ?))`
+		args = append(args, cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
+	} else if cursor != nil {
 		query += ` AND (created_at < ? OR (created_at = ? AND id < ?))`
 		args = append(args, cursor.CreatedAt, cursor.CreatedAt, cursor.ID)
 	}
-	query += ` ORDER BY created_at DESC, id DESC LIMIT ?`
+	if newer {
+		query = "SELECT * FROM (" + query + ` ORDER BY created_at ASC, id ASC LIMIT ?) ORDER BY created_at DESC, id DESC`
+	} else {
+		query += ` ORDER BY created_at DESC, id DESC LIMIT ?`
+	}
 	args = append(args, limit)
 
 	rows, err := db.DB.Query(query, args...)

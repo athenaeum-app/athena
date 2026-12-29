@@ -23,6 +23,47 @@ for (const phone of [false, true]) {
     test.describe(phone ? 'phone history' : 'desktop history', () => {
         test.use({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: phone })
 
+        test('jump beyond 1,000 messages, read forward and return to the latest', async ({ page }) => {
+            await signIn(page)
+            const requests: string[] = []
+            await page.route('**/api/v1/previews*', route => route.fulfill({ json: { title: 'Post' } }))
+            await page.route('https://platform.twitter.com/**', route => route.fulfill({
+                contentType: 'text/html', body: '<p>Post</p>',
+            }))
+            await page.route('**/api/v1/chat?*', async route => {
+                const params = new URL(route.request().url()).searchParams
+                const cursor = params.get('cursor_id')
+                if (cursor) requests.push(cursor)
+                const messages = params.has('q') ? (cursor ? [message(100)] : pageEndingAt(2900))
+                    : params.get('around_id') === 'msg-100' ? [...pageEndingAt(125), message(75)]
+                    : params.get('direction') === 'newer' ? pageEndingAt(175)
+                    : pageEndingAt(3000)
+                for (const row of messages) {
+                    if (row.id === 'msg-99') row.content = 'https://x.com/example/status/123'
+                }
+                await route.fulfill({ json: messages })
+            })
+            await page.goto('/')
+            await page.getByRole('button', { name: 'Chat' }).first().click()
+            const scroll = page.getByTestId('chat-scroll')
+            await expect(scroll.getByText('History entry 3000')).toBeInViewport()
+            await page.getByTestId('chat-search-open').click()
+            await page.getByTestId('chat-search').fill('entry')
+            await page.getByRole('button', { name: 'Show earlier matches' }).click()
+            await page.getByTestId('chat-search-result').filter({ hasText: 'History entry 100' }).click()
+            await expect(scroll.getByText('History entry 100', { exact: true })).toBeInViewport()
+            const target = scroll.locator('[data-message-id="msg-100"]')
+            const position = (await target.boundingBox())!.y
+            await scroll.locator('iframe').evaluate(element => { element.style.height = '180px' })
+            await expect.poll(async () => (await target.boundingBox())!.y).toBeCloseTo(position, 0)
+            expect(requests).toEqual(['msg-2851'])
+            await scroll.evaluate(element => { element.scrollTop = element.scrollHeight })
+            await expect(scroll.getByText('History entry 126')).toBeAttached()
+            expect(requests).toEqual(['msg-2851', 'msg-125'])
+            await page.getByRole('button', { name: 'Jump to latest' }).click()
+            await expect(scroll.getByText('History entry 3000')).toBeInViewport()
+        })
+
         test('a fast drag during a prepend and delayed preview growth keep the visible message in place', async ({ page }) => {
             await signIn(page)
             let finish!: () => void

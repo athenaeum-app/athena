@@ -543,6 +543,10 @@ func (s *Server) handleListChat(w http.ResponseWriter, r *http.Request) {
 	var err error
 	if query := r.URL.Query().Get("q"); strings.TrimSpace(query) != "" {
 		messages, err = domain.SearchChatMessages(query, cursor, limit)
+	} else if id := r.URL.Query().Get("around_id"); id != "" {
+		messages, err = domain.ChatAround(id, limit)
+	} else if cursor != nil && r.URL.Query().Get("direction") == "newer" {
+		messages, err = domain.ListNewerChatMessages(cursor, limit)
 	} else {
 		messages, err = domain.ListChatMessages(cursor, limit)
 	}

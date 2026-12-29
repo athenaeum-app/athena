@@ -240,3 +240,30 @@ func findChat(t *testing.T, page []models.ChatMessage, content string) models.Ch
 	t.Fatalf("no message saying %q in the page", content)
 	return models.ChatMessage{}
 }
+
+func TestChatAroundAndNewer(t *testing.T) {
+	setupDB(t)
+	timestamp := time.Now().UTC()
+	for _, id := range []string{"a", "b", "c", "d", "e", "f", "g"} {
+		_, err := db.DB.Exec("INSERT INTO chat_messages (id, content, created_at, updated_at) VALUES (?, ?, ?, ?)", id, id, timestamp, timestamp)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.DB.Exec("UPDATE chat_messages SET deleted_at = ? WHERE id = 'c'", timestamp); err != nil {
+		t.Fatal(err)
+	}
+	page, err := ChatAround("d", 3)
+	if err != nil || len(page) != 3 || page[0].ID != "e" || page[1].ID != "d" || page[2].ID != "b" {
+		t.Fatalf("around d: %+v %v", page, err)
+	}
+	newer, err := ListNewerChatMessages(&ChatCursor{CreatedAt: timestamp, ID: "d"}, 2)
+	if err != nil || len(newer) != 2 || newer[0].ID != "f" || newer[1].ID != "e" {
+		t.Fatalf("after d: %+v %v", newer, err)
+	}
+	for _, id := range []string{"c", "missing"} {
+		if page, err := ChatAround(id, 51); err != nil || len(page) != 0 {
+			t.Fatalf("unavailable: %+v %v", page, err)
+		}
+	}
+}
