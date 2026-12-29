@@ -168,6 +168,35 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     // pushed past it, which is why opening chat left you partway up the
     // scrollback. Re-pin whenever the content resizes instead.
     let stickToBottom = true
+    let anchor: { id: string; offset: number } | undefined
+    const rememberPosition = () => {
+        if (!scrollRef || !listRef || stickToBottom) {
+            anchor = undefined
+            return
+        }
+        const top = scrollRef.getBoundingClientRect().top
+        const rows = listRef.children
+        let low = 0
+        let high = rows.length
+        while (low < high) {
+            const middle = (low + high) >>> 1
+            if (rows[middle].getBoundingClientRect().bottom <= top) low = middle + 1
+            else high = middle
+        }
+        while (low < rows.length && !rows[low].hasAttribute('data-message-id')) low++
+        const row = rows[low] as HTMLElement | undefined
+        anchor = row ? { id: row.dataset.messageId!, offset: row.getBoundingClientRect().top - top } : undefined
+    }
+
+    const restorePosition = () => {
+        if (!scrollRef || !listRef || !anchor || stickToBottom) return
+        // A prepend can recreate the old first row when its day heading changes.
+        const row = listRef.querySelector(`[data-message-id="${CSS.escape(anchor.id)}"]`)
+        if (row) {
+            const offset = row.getBoundingClientRect().top - scrollRef.getBoundingClientRect().top
+            scrollRef.scrollTop += offset - anchor.offset
+        } else rememberPosition()
+    }
 
     const myId = () => auth.user()?.id
     // Bits mirror server/internal/permissions. Authorship alone used to decide
@@ -211,9 +240,6 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         // the history they scrolled up to read.
         stickToBottom = false
         setLoadingOlder(true)
-        const el = scrollRef
-        const prevHeight = el?.scrollHeight ?? 0
-        const prevTop = el?.scrollTop ?? 0
         try {
             const batch = await api.listChat({
                 limit: CHAT_PAGE_SIZE,
@@ -222,12 +248,10 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
             })
             setHasMoreOlder(batch.length === CHAT_PAGE_SIZE)
             if (batch.length > 0) {
+                rememberPosition()
                 const asc = batch.reverse()
                 setMessages((prev) => [...asc, ...prev])
-                // Keep the message that was at the top anchored under the cursor.
-                requestAnimationFrame(() => {
-                    if (el) el.scrollTop = el.scrollHeight - prevHeight + prevTop
-                })
+                restorePosition()
             }
         } catch (err) {
             console.error('Failed to load older chat:', err)
@@ -241,6 +265,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         // Scrolling up is how you say "stop following the bottom", and coming
         // back down is how you say "resume".
         stickToBottom = isAtBottom()
+        rememberPosition()
         if (scrollRef && scrollRef.scrollTop < 120) void loadOlder()
     }
 
@@ -257,9 +282,14 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     const mergeRecent = (fetchedAsc: ChatMessage[]) => {
         if (fetchedAsc.length === 0) return
         const stick = isAtBottom()
-        const cutoff = new Date(fetchedAsc[0].created_at).getTime()
+        const first = fetchedAsc[0]
+        const cutoff = new Date(first.created_at).getTime()
         setMessages((prev) => {
-            const older = prev.filter((m) => new Date(m.created_at).getTime() < cutoff)
+            const boundary = prev.findIndex(message => message.id === first.id)
+            const older = boundary >= 0 ? prev.slice(0, boundary) : prev.filter(message => {
+                const time = new Date(message.created_at).getTime()
+                return time < cutoff || (time === cutoff && message.id < first.id)
+            })
             const merged = fetchedAsc.map((fresh) => {
                 const existing = prev.find((m) => m.id === fresh.id)
                 return existing && sameChatMessage(existing, fresh) ? existing : fresh
@@ -345,6 +375,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         if (listRef && typeof ResizeObserver !== 'undefined') {
             const observer = new ResizeObserver(() => {
                 if (stickToBottom) scrollToBottom()
+                else restorePosition()
             })
             observer.observe(listRef)
             onCleanup(() => observer.disconnect())
@@ -592,14 +623,14 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                 place of them: unmounting the scrollback would lose the scroll
                 position, and with it the resize observer pinned to the list. */}
             <div class="relative min-h-0 flex-1">
-            <div ref={scrollRef} onScroll={onScroll} data-testid="chat-scroll" class="h-full overflow-y-auto p-4">
+            <div ref={scrollRef} onScroll={onScroll} data-testid="chat-scroll" class="h-full overflow-y-auto p-4 [overflow-anchor:none]">
               <div ref={listRef}>
                 <Show when={loading()}>
                     <p class="text-sub text-center text-sm">Loading…</p>
                 </Show>
                 {/* Older-history loader, shown while scrolling up fetches a page. */}
                 <Show when={loadingOlder()}>
-                    <p class="text-sub/70 text-center text-xs py-2">Loading earlier messages…</p>
+                    <p class="bg-element-matte text-sub pointer-events-none absolute inset-x-0 top-0 z-10 py-2 text-center text-xs">Loading earlier messages…</p>
                 </Show>
                 <Show when={messages().length === 0 && !loading()}>
                     <p class="text-sub/60 text-center text-sm italic">No messages yet. Type a quick thought!</p>
@@ -643,7 +674,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                                     // can pick out without leaving the scrollback marked up.
                                     'bg-highlight/15 rounded-md': flashId() === msg.id,
                                 }}
-                                class="group relative transition-colors duration-700"
+                                class="group relative isolate flow-root transition-colors duration-700"
                             >
                                 {/* What this message answers, drawn above it.
                                     A line rather than a copy of the text: the
