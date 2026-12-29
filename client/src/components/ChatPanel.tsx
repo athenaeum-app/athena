@@ -795,7 +795,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                                     </div>
                                 </Show>
 
-                                <div class="flex items-start gap-2">
+                                <div class="chat-message-body flex items-start gap-2">
                                     <div class="min-w-0 flex-1">
                                         <Show
                                             when={editingId() === msg.id}

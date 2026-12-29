@@ -816,3 +816,16 @@ input[type='checkbox']:not(.native-checkbox):focus-visible {
 .prose .md-color-green { --md-ink: var(--md-color-green); }
 .prose .md-color-blue { --md-ink: var(--md-color-blue); }
 .prose .md-color-purple { --md-ink: var(--md-color-purple); }
+
+/* The hover controls otherwise reserve an invisible right column that
+   pushes players left and clips the provider's controls on phones. */
+.chat-message-body:has(.media-preview) {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+}
+
+.chat-message-body:has(.media-preview) > :nth-child(2) {
+    align-self: flex-end;
+    opacity: 1;
+}

@@ -141,7 +141,7 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
             <div
                 data-testid="link-preview"
                 data-layout={layout()}
-                class={`bg-element-matte border-element-accent flex min-w-0 rounded-xl border ${SHELL[layout()]}`}
+                class={`media-preview bg-element-matte border-element-accent flex min-w-0 rounded-xl border ${SHELL[layout()]}`}
                 onClick={(event) => event.stopPropagation()}
             >
                 <Show when={!unavailableMedia()} fallback={<span class="text-sub text-xs">Media unavailable</span>}>

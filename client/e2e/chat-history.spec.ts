@@ -89,6 +89,9 @@ for (const phone of [false, true]) {
             finish()
             const frame = scroll.locator('iframe')
             await expect(frame).toHaveCount(1)
+            const viewport = (await scroll.boundingBox())!
+            const player = (await frame.boundingBox())!
+            expect(player.x + player.width / 2).toBeCloseTo(viewport.x + viewport.width / 2, 0)
             await expect.poll(async () => (await visible.boundingBox())!.y).toBeCloseTo(position, 0)
             await frame.evaluate(element => { element.style.height = '950px' })
             await expect.poll(async () => (await visible.boundingBox())!.y).toBeCloseTo(position, 0)
