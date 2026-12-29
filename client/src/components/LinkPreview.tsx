@@ -27,6 +27,40 @@ const SHELL: Record<PreviewLayout, string> = {
     tile: 'h-full w-full flex-col gap-2 p-2',
 }
 
+const PreviewDetails: Component<{
+    preview: LinkPreviewData | null
+    layout: PreviewLayout
+    source: string
+}> = (props) => (
+    <div class="flex min-w-0 items-center gap-3">
+        <Show when={props.preview?.image_url}>
+            <img
+                src={props.preview?.image_url} onError={event => event.currentTarget.hidden = true}
+                alt=""
+                class={`shrink-0 rounded-lg object-cover ${props.layout === 'wide' ? 'h-20 w-20' : 'h-16 w-16'}`}
+                referrerpolicy="no-referrer"
+            />
+        </Show>
+        <div class="flex min-w-0 flex-col gap-1">
+            <Show when={props.preview?.title}>
+                <span
+                    class={`text-main font-bold line-clamp-2 ${props.layout === 'wide' ? 'text-base' : 'text-sm'}`}
+                >
+                    {props.preview?.title}
+                </span>
+            </Show>
+            <Show when={props.preview?.description}>
+                <span
+                    class={`text-sub line-clamp-2 ${props.layout === 'wide' ? 'text-sm' : 'text-xs'}`}
+                >
+                    {props.preview?.description}
+                </span>
+            </Show>
+            <span class="text-highlight-strong text-xs font-semibold">{props.source}</span>
+        </div>
+    </div>
+)
+
 // LinkPreviewCard fetches and renders a rich preview card for a single URL.
 // Previews are cached server-side (link_previews table) with a TTL; the
 // client just calls GET /api/v1/previews?url=... and renders the result.
@@ -40,7 +74,7 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
     const media = previewMedia(props.url)
 
     onMount(() => {
-        if (media) return
+        if (media && ['video', 'audio', 'image'].includes(media.kind)) return
         setLoading(true)
         api.getPreview(props.url)
             .then((p) => setPreview(p))
@@ -57,7 +91,8 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
     }
 
     if (media) {
-        const unavailable = () => setFailed(true)
+        const [unavailableMedia, setUnavailableMedia] = createSignal(false)
+        const unavailable = () => setUnavailableMedia(true)
         let frame: HTMLIFrameElement | undefined
         if (media.kind === 'post') {
             // The post can change height after its images or fonts load.
@@ -79,7 +114,7 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
                 class={`bg-element-matte border-element-accent flex min-w-0 rounded-xl border ${SHELL[layout()]}`}
                 onClick={(event) => event.stopPropagation()}
             >
-                <Show when={!failed()} fallback={<span class="text-sub text-xs">Media unavailable</span>}>
+                <Show when={!unavailableMedia()} fallback={<span class="text-sub text-xs">Media unavailable</span>}>
                     {media.kind === 'video' ? (
                         <video class="max-h-[65vh] w-full rounded-lg bg-black" controls playsinline preload="metadata"
                             src={media.src} onError={unavailable} />
@@ -102,8 +137,9 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
                     )}
                 </Show>
                 <a href={props.url} target="_blank" rel="noopener noreferrer"
-                    class="text-highlight-strong self-start break-all text-xs font-semibold hover:underline">
-                    Open on {hostname()} <span aria-hidden="true">&nearr;</span>
+                    aria-label={`Open on ${hostname()}`}
+                    class="w-full min-w-0 break-words rounded-lg no-underline hover:bg-element-accent/30">
+                    <PreviewDetails preview={preview()} layout={layout()} source={`Open on ${hostname()} \u2197`} />
                 </a>
             </div>
         )
@@ -131,33 +167,7 @@ export const LinkPreviewCard: Component<{ url: string; layout?: PreviewLayout }>
                 <Show
                     when={layout() === 'tile'}
                     fallback={
-                        <div class="flex gap-3">
-                            <Show when={preview()!.image_url}>
-                                <img
-                                    src={preview()!.image_url}
-                                    alt=""
-                                    class={`shrink-0 rounded-lg object-cover ${layout() === 'wide' ? 'h-20 w-20' : 'h-16 w-16'}`}
-                                    referrerpolicy="no-referrer"
-                                />
-                            </Show>
-                            <div class="flex min-w-0 flex-col gap-1">
-                                <Show when={preview()!.title}>
-                                    <span
-                                        class={`text-main font-bold line-clamp-2 ${layout() === 'wide' ? 'text-base' : 'text-sm'}`}
-                                    >
-                                        {preview()!.title}
-                                    </span>
-                                </Show>
-                                <Show when={preview()!.description}>
-                                    <span
-                                        class={`text-sub line-clamp-2 ${layout() === 'wide' ? 'text-sm' : 'text-xs'}`}
-                                    >
-                                        {preview()!.description}
-                                    </span>
-                                </Show>
-                                <span class="text-highlight text-xs font-semibold">{hostname()}</span>
-                            </div>
-                        </div>
+                        <PreviewDetails preview={preview()} layout={layout()} source={hostname()} />
                     }
                 >
                     <Show when={preview()!.image_url}>
