@@ -1,10 +1,12 @@
 import { createSignal, createEffect, on, For, Show, Switch, Match, onMount, onCleanup, type Component, type JSX } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import { createStore, produce } from 'solid-js/store'
-import { api, type Canvas, type CanvasNode, type CanvasEdge, type CanvasNodeKind, type Moment, type Project, type TodoList } from '../api'
+import { api, type Canvas, type CanvasNode, type CanvasEdge, type CanvasNodeKind, type Moment, type Project } from '../api'
 import { useUI } from '../ui'
 import { Modal, PickerDialog } from './Modal'
-import { createListboxNav } from '../listboxNav'
+import { embedToken, isEmbedKind, type EmbedCandidate, type EmbedKind } from '../embedSearch'
+import { ConvertNode, NodeAutocomplete, ReferencePicker, pastedReference } from './CanvasReferences'
+import { openModalCount } from '../modalStack'
 import { prefs, MODAL_WIDTH_CLASS_LG } from '../prefs'
 import { useIsDesktop } from '../media'
 import { createLongPress } from '../longPress'
@@ -33,6 +35,8 @@ const canvasRefCache = new Map<string, Canvas>()
 interface CanvasModuleProps {
     onClose: () => void
     canManage: boolean
+    canCreateMoment?: boolean
+    canManageTodos?: boolean
     onOpenMoment?: (id: string) => void
     // A node, or an embed inside one, can point at another module. Without
     // these the reference renders and then goes nowhere when it is clicked.
@@ -144,6 +148,10 @@ const NODE_DEFAULTS: Record<CanvasNodeKind, { w: number; h: number }> = {
     'todo-ref': { w: 280, h: 200 },
     'project-ref': { w: 280, h: 170 },
     'canvas-ref': { w: 260, h: 210 },
+    'task-ref': { w: 280, h: 140 },
+    'card-ref': { w: 300, h: 190 },
+    'doc-ref': { w: 300, h: 210 },
+    'agenda-ref': { w: 340, h: 320 },
 }
 
 interface Point {
@@ -179,10 +187,8 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     // Overlays.
     const [contextMenu, setContextMenu] = createSignal<{ sx: number; sy: number; world: Point; nodeId?: string; connectFrom?: string } | null>(null)
     const [stylePopover, setStylePopover] = createSignal<{ nodeId: string; sx: number; sy: number } | null>(null)
-    const [momentPicker, setMomentPicker] = createSignal<{ world: Point; replaceId?: string } | null>(null)
-    const [todoPicker, setTodoPicker] = createSignal<{ world: Point; replaceId?: string } | null>(null)
-    const [projectPicker, setProjectPicker] = createSignal<{ world: Point; replaceId?: string } | null>(null)
-    const [canvasPicker, setCanvasPicker] = createSignal<{ world: Point; replaceId?: string } | null>(null)
+    const [referencePicker, setReferencePicker] = createSignal<{ world: Point; replaceId?: string; kind?: EmbedKind } | null>(null)
+    const [conversion, setConversion] = createSignal<CanvasNode | null>(null)
     const [linkPrompt, setLinkPrompt] = createSignal<{ world: Point; replaceId?: string; initial?: string } | null>(null)
 
     // When set, the next node created is auto-connected from this node id (§ drag
@@ -632,12 +638,18 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
         startDrag({ kind: 'connect', fromId: node.id }, e)
     }
 
-    onMount(() => window.addEventListener('keydown', onKeyDown))
+    let modalDepth = 0
+    onMount(() => {
+        modalDepth = openModalCount()
+        window.addEventListener('keydown', onKeyDown)
+        window.addEventListener('paste', pasteReference)
+    })
 
     onCleanup(() => {
         window.removeEventListener('pointermove', onWindowMove)
         window.removeEventListener('pointerup', onWindowUp)
         window.removeEventListener('keydown', onKeyDown)
+        window.removeEventListener('paste', pasteReference)
     })
 
     // --- node creation / mutation ---
@@ -703,10 +715,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
         pendingImageWorld = at ?? viewCenterWorld()
         fileInputRef?.click()
     }
-    const addMomentRef = (at?: Point) => setMomentPicker({ world: at ?? viewCenterWorld() })
-    const addTodoRef = (at?: Point) => setTodoPicker({ world: at ?? viewCenterWorld() })
-    const addProjectRef = (at?: Point) => setProjectPicker({ world: at ?? viewCenterWorld() })
-    const addCanvasRef = (at?: Point) => setCanvasPicker({ world: at ?? viewCenterWorld() })
+    const addReference = (world = viewCenterWorld()) => setReferencePicker({ world })
 
     const onImagePicked = async (e: Event) => {
         const input = e.currentTarget as HTMLInputElement
@@ -843,14 +852,9 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
             setEditingId(node.id)
         } else if (node.kind === 'link') {
             setLinkPrompt({ world: { x: node.x + node.w / 2, y: node.y + node.h / 2 }, replaceId: node.id, initial: node.content })
-        } else if (node.kind === 'moment-ref') {
-            setMomentPicker({ world: { x: node.x + node.w / 2, y: node.y + node.h / 2 }, replaceId: node.id })
-        } else if (node.kind === 'todo-ref') {
-            setTodoPicker({ world: { x: node.x + node.w / 2, y: node.y + node.h / 2 }, replaceId: node.id })
-        } else if (node.kind === 'project-ref') {
-            setProjectPicker({ world: { x: node.x + node.w / 2, y: node.y + node.h / 2 }, replaceId: node.id })
-        } else if (node.kind === 'canvas-ref') {
-            setCanvasPicker({ world: { x: node.x + node.w / 2, y: node.y + node.h / 2 }, replaceId: node.id })
+        } else {
+            const kind = node.kind.slice(0, -4)
+            if (isEmbedKind(kind)) setReferencePicker({ kind, world: { x: node.x, y: node.y }, replaceId: node.id })
         }
     }
 
@@ -884,57 +888,25 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
         }
     }
 
-    // --- picker resolution ---
-
-    const chooseMoment = async (moment: Moment) => {
-        const p = momentPicker()
-        setMomentPicker(null)
-        if (!p) return
-        momentRefCache.set(moment.id, moment)
-        if (p.replaceId) {
-            const node = nodeById(p.replaceId)
-            if (node) await saveNodeContent(node, moment.id)
+    const chooseReference = async (item: EmbedCandidate) => {
+        const picker = referencePicker()
+        setReferencePicker(null)
+        if (!picker) return
+        if (picker.replaceId) {
+            const node = nodeById(picker.replaceId)
+            if (node) await saveNodeContent(node, item.id)
         } else {
-            await addNodeAt('moment-ref', moment.id, p.world)
+            await addNodeAt(`${item.kind}-ref`, item.id, picker.world)
         }
     }
 
-    const chooseTodo = async (list: TodoList) => {
-        const p = todoPicker()
-        setTodoPicker(null)
-        if (!p) return
-        if (p.replaceId) {
-            const node = nodeById(p.replaceId)
-            if (node) await saveNodeContent(node, list.id)
-        } else {
-            await addNodeAt('todo-ref', list.id, p.world)
-        }
-    }
-
-    const chooseProject = async (project: Project) => {
-        const p = projectPicker()
-        setProjectPicker(null)
-        if (!p) return
-        projectRefCache.set(project.id, project)
-        if (p.replaceId) {
-            const node = nodeById(p.replaceId)
-            if (node) await saveNodeContent(node, project.id)
-        } else {
-            await addNodeAt('project-ref', project.id, p.world)
-        }
-    }
-
-    const chooseCanvasRef = async (canvas: Canvas) => {
-        const p = canvasPicker()
-        setCanvasPicker(null)
-        if (!p) return
-        canvasRefCache.set(canvas.id, canvas)
-        if (p.replaceId) {
-            const node = nodeById(p.replaceId)
-            if (node) await saveNodeContent(node, canvas.id)
-        } else {
-            await addNodeAt('canvas-ref', canvas.id, p.world)
-        }
+    const pasteReference = (event: ClipboardEvent) => {
+        if (!props.canManage || !active() || editingId() || event.defaultPrevented || openModalCount() !== modalDepth) return
+        if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest('input, textarea, select'))) return
+        const reference = pastedReference(event.clipboardData?.getData('text/plain') ?? '')
+        if (!reference || (reference.kind === 'canvas' && reference.id === active()?.id)) return
+        event.preventDefault()
+        void addNodeAt(`${reference.kind}-ref`, reference.id, viewCenterWorld())
     }
 
     // --- context menu ---
@@ -1119,10 +1091,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                             <ToolButton icon="crop_square" label="Add shape" onClick={() => addShape()} />
                                             <ToolButton icon="image" label="Add image" onClick={() => addImage()} />
                                             <ToolButton icon="link" label="Add web link" onClick={() => addLink()} />
-                                            <ToolButton icon="bookmark" label="Add moment reference" onClick={() => addMomentRef()} />
-                                            <ToolButton icon="checklist" label="Add todo embed" onClick={() => addTodoRef()} />
-                                            <ToolButton icon="space_dashboard" label="Add project reference" onClick={() => addProjectRef()} />
-                                            <ToolButton icon="dashboard" label="Add canvas reference" onClick={() => addCanvasRef()} />
+                                            <ToolButton icon="add_link" label="Add reference" onClick={() => addReference()} />
                                             <div class="bg-element-accent mx-1 h-5 w-px shrink-0" />
                                             <ToolButton
                                                 icon={tool() === 'pan' ? 'pan_tool' : 'highlight_alt'}
@@ -1360,10 +1329,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                                     else if (kind === 'shape') addShape(at)
                                                     else if (kind === 'image') addImage(at)
                                                     else if (kind === 'link') addLink(at)
-                                                    else if (kind === 'moment-ref') addMomentRef(at)
-                                                    else if (kind === 'todo-ref') addTodoRef(at)
-                                                    else if (kind === 'project-ref') addProjectRef(at)
-                                                    else if (kind === 'canvas-ref') addCanvasRef(at)
+                                                    else if (kind === 'reference') addReference(at)
                                                 }}
                                                 node={menu().nodeId ? nodeById(menu().nodeId!) : undefined}
                                                 onDuplicate={(n) => {
@@ -1375,6 +1341,12 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                                     bringToFront(n)
                                                 }}
                                                 onEdit={(n) => editNode(n)}
+                                                canCreateMoment={props.canCreateMoment}
+                                                canManageTodos={props.canManageTodos}
+                                                onConvert={(node) => {
+                                                    closeMenus()
+                                                    setConversion(node)
+                                                }}
                                                 onStyle={(n) => setStylePopover({ nodeId: n.id, sx: menu().sx, sy: menu().sy })}
                                                 onConnect={(n) => {
                                                     closeMenus()
@@ -1411,30 +1383,21 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                         }}
                                     </Show>
 
-                                    {/* Moment picker */}
-                                    <Show when={momentPicker()}>
-                                        <MomentPicker onPick={chooseMoment} onClose={() => { setMomentPicker(null); connectAfterCreate = null }} />
+                                    <Show when={conversion()}>
+                                        {(source) => <ConvertNode node={source()} onClose={() => setConversion(null)} onDone={(node) => {
+                                            patchNode(node.id, node)
+                                            setConversion(null)
+                                        }} />}
                                     </Show>
-
-                                    {/* Todo picker */}
-                                    <Show when={todoPicker()}>
-                                        <TodoPicker onPick={chooseTodo} onClose={() => { setTodoPicker(null); connectAfterCreate = null }} />
-                                    </Show>
-
-                                    {/* Project picker */}
-                                    <Show when={projectPicker()}>
-                                        <ProjectPicker onPick={chooseProject} onClose={() => { setProjectPicker(null); connectAfterCreate = null }} />
-                                    </Show>
-
-                                    {/* Canvas picker: the board being edited is not offered, since
-                                        a node referencing its own board opens the board it is
-                                        already on. */}
-                                    <Show when={canvasPicker()}>
-                                        <CanvasPicker
-                                            excludeId={canvas().id}
-                                            onPick={chooseCanvasRef}
-                                            onClose={() => { setCanvasPicker(null); connectAfterCreate = null }}
-                                        />
+                                    <Show when={referencePicker()}>
+                                        {(picker) => (
+                                            <ReferencePicker
+                                                canvasId={canvas().id}
+                                                kind={picker().kind}
+                                                onPick={chooseReference}
+                                                onClose={() => { setReferencePicker(null); connectAfterCreate = null }}
+                                            />
+                                        )}
                                     </Show>
 
                                     {/* Web-link prompt (in-app, replaces window.prompt) */}
@@ -1855,6 +1818,9 @@ const NodeView: Component<NodeViewProps> = (props) => {
                                 classList={{ 'text-main': !fg(), 'text-center': isShape() }}
                                 style={{ 'font-size': fontSize(), ...(fg() ? { color: fg() } : {}) }}
                             />
+                            <Show when={isRich()}>
+                                <NodeAutocomplete textarea={textRef!} canvasId={props.node.canvas_id} />
+                            </Show>
                             {/* Only once the cap is close enough to matter: a
                                 counter on an empty note is noise, and a note
                                 that silently stops accepting keystrokes is
@@ -1895,6 +1861,19 @@ const NodeView: Component<NodeViewProps> = (props) => {
 
                 <Show when={props.node.kind === 'project-ref'}>
                     <ProjectRefCard projectId={props.node.content} active={onScreen()} fade={fade()} onOpen={props.onOpenProject} />
+                </Show>
+
+                <Show when={onScreen() && ['doc-ref', 'task-ref', 'card-ref', 'agenda-ref'].includes(props.node.kind)}>
+                    <ClippedBody fade={fade()} class="p-2">
+                        <MomentBody
+                            content={embedToken(props.node.kind.slice(0, -4) as EmbedKind, props.node.content)}
+                            nested
+                            inlineLinks={false}
+                            onOpenTodo={props.onOpenTodo}
+                            onOpenProject={props.onOpenProject}
+                            onOpenDoc={props.onOpenDoc}
+                        />
+                    </ClippedBody>
                 </Show>
 
                 <Show when={props.node.kind === 'canvas-ref'}>
@@ -2189,7 +2168,10 @@ const CanvasContextMenu: Component<{
     menu: ContextMenuData
     node?: CanvasNode
     onClose: () => void
-    onAdd: (kind: CanvasNodeKind) => void
+    onAdd: (kind: CanvasNodeKind | 'reference') => void
+    canCreateMoment?: boolean
+    canManageTodos?: boolean
+    onConvert: (node: CanvasNode) => void
     onDuplicate: (n: CanvasNode) => void
     onBringToFront: (n: CanvasNode) => void
     onEdit: (n: CanvasNode) => void
@@ -2236,16 +2218,19 @@ const CanvasContextMenu: Component<{
                             <MenuItem icon="crop_square" label="Shape" onClick={() => props.onAdd('shape')} />
                             <MenuItem icon="image" label="Image" onClick={() => props.onAdd('image')} />
                             <MenuItem icon="link" label="Web link" onClick={() => props.onAdd('link')} />
-                            <MenuItem icon="bookmark" label="Moment reference" onClick={() => props.onAdd('moment-ref')} />
-                            <MenuItem icon="checklist" label="Todo embed" onClick={() => props.onAdd('todo-ref')} />
-                            <MenuItem icon="space_dashboard" label="Project reference" onClick={() => props.onAdd('project-ref')} />
-                            <MenuItem icon="dashboard" label="Canvas reference" onClick={() => props.onAdd('canvas-ref')} />
+                            <MenuItem icon="add_link" label="Add reference" onClick={() => props.onAdd('reference')} />
                         </>
                     }
                 >
                     {(n) => (
                         <>
                             <MenuItem icon="edit" label="Edit" onClick={() => props.onEdit(n())} />
+                            <Show when={n().content.trim() && n().kind === 'text' && props.canCreateMoment}>
+                                <MenuItem icon="description" label="Convert to Moment" onClick={() => props.onConvert(n())} />
+                            </Show>
+                            <Show when={n().content.trim() && n().kind === 'sticky' && props.canManageTodos}>
+                                <MenuItem icon="task_alt" label="Convert to Task" onClick={() => props.onConvert(n())} />
+                            </Show>
                             <MenuItem icon="palette" label="Style…" onClick={() => props.onStyle(n())} />
                             <MenuItem icon="content_copy" label="Duplicate" onClick={() => props.onDuplicate(n())} />
                             <MenuItem icon="flip_to_front" label="Bring to front" onClick={() => props.onBringToFront(n())} />
@@ -2397,267 +2382,6 @@ const LinkPrompt: Component<{ initial: string; onSubmit: (url: string) => void; 
     )
 }
 
-// --- moment picker ---
-
-const MomentPicker: Component<{ onPick: (m: Moment) => void; onClose: () => void }> = (props) => {
-    const [query, setQuery] = createSignal('')
-    const [moments, setMoments] = createSignal<Moment[]>([])
-    const [loading, setLoading] = createSignal(true)
-
-    onMount(async () => {
-        try {
-            const data = await api.listMoments({ limit: 100 })
-            setMoments(data ?? [])
-        } catch {
-            setMoments([])
-        } finally {
-            setLoading(false)
-        }
-    })
-
-    const filtered = () => {
-        const q = query().trim().toLowerCase()
-        if (!q) return moments()
-        return moments().filter((m) => (m.title || '').toLowerCase().includes(q) || (m.content || '').toLowerCase().includes(q))
-    }
-
-    const nav = createListboxNav(filtered, (m) => props.onPick(m), props.onClose)
-
-    return (
-        <PickerShell title="Reference a moment" onClose={props.onClose}>
-            <input
-                autofocus
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
-                onKeyDown={nav.onKeyDown}
-                placeholder="Search moments by title…"
-                class="bg-element border-element-accent text-main mb-2 w-full rounded-md border px-3 py-2 text-sm focus:outline-none"
-            />
-            <div ref={nav.setListRef} class="max-h-72 overflow-y-auto">
-                <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loading…</p>}>
-                    <Show when={filtered().length > 0} fallback={<p class="text-sub/60 p-2 text-sm italic">No matches.</p>}>
-                        <For each={filtered()}>
-                            {(m, index) => (
-                                <button
-                                    onClick={() => props.onPick(m)}
-                                    onMouseMove={() => nav.setActive(index())}
-                                    class="flex w-full flex-col gap-0.5 rounded-md px-3 py-2 text-left transition-colors hover:cursor-pointer"
-                                    classList={{
-                                        'bg-element-accent': nav.active() === index(),
-                                        'hover:bg-element-accent': nav.active() !== index(),
-                                    }}
-                                >
-                                    {/* w-full: Chromium 130 (Electron 33) does not stretch a
-                                        column-flex <button>'s children, so truncate has nothing
-                                        finite to clip against unless the width is explicit. */}
-                                    <span class="text-main w-full min-w-0 truncate text-sm font-bold">{m.title || 'Untitled'}</span>
-                                    <span class="text-sub w-full min-w-0 line-clamp-1 text-xs">{m.content}</span>
-                                </button>
-                            )}
-                        </For>
-                    </Show>
-                </Show>
-            </div>
-        </PickerShell>
-    )
-}
-
-// --- todo picker ---
-
-const TodoPicker: Component<{ onPick: (l: TodoList) => void; onClose: () => void }> = (props) => {
-    const [query, setQuery] = createSignal('')
-    const [lists, setLists] = createSignal<TodoList[]>([])
-    const [loading, setLoading] = createSignal(true)
-
-    onMount(async () => {
-        try {
-            const data = await api.listTodos()
-            setLists(data ?? [])
-        } catch {
-            setLists([])
-        } finally {
-            setLoading(false)
-        }
-    })
-
-    const filtered = () => {
-        const q = query().trim().toLowerCase()
-        if (!q) return lists()
-        return lists().filter((l) => (l.title || '').toLowerCase().includes(q))
-    }
-
-    const nav = createListboxNav(filtered, (l) => props.onPick(l), props.onClose)
-
-    return (
-        <PickerShell title="Embed a todo list" onClose={props.onClose}>
-            <input
-                autofocus
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
-                onKeyDown={nav.onKeyDown}
-                placeholder="Search lists by title…"
-                class="bg-element border-element-accent text-main mb-2 w-full rounded-md border px-3 py-2 text-sm focus:outline-none"
-            />
-            <div ref={nav.setListRef} class="max-h-72 overflow-y-auto">
-                <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loading…</p>}>
-                    <Show when={filtered().length > 0} fallback={<p class="text-sub/60 p-2 text-sm italic">No lists.</p>}>
-                        <For each={filtered()}>
-                            {(l, index) => (
-                                <button
-                                    onClick={() => props.onPick(l)}
-                                    onMouseMove={() => nav.setActive(index())}
-                                    class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors hover:cursor-pointer"
-                                    classList={{
-                                        'bg-element-accent': nav.active() === index(),
-                                        'hover:bg-element-accent': nav.active() !== index(),
-                                    }}
-                                >
-                                    <span class="text-main text-sm font-bold truncate">{l.title || 'Untitled list'}</span>
-                                    <span class="text-sub shrink-0 text-xs">{l.items.length} items</span>
-                                </button>
-                            )}
-                        </For>
-                    </Show>
-                </Show>
-            </div>
-        </PickerShell>
-    )
-}
-
-// --- project picker ---
-
-const ProjectPicker: Component<{ onPick: (p: Project) => void; onClose: () => void }> = (props) => {
-    const [query, setQuery] = createSignal('')
-    const [projects, setProjects] = createSignal<Project[]>([])
-    const [loading, setLoading] = createSignal(true)
-
-    onMount(async () => {
-        try {
-            const data = await api.listProjects()
-            // Archived projects are off the portfolio, so they are not things
-            // you are pinning to a board either.
-            setProjects((data ?? []).filter((p) => !p.archived))
-        } catch {
-            setProjects([])
-        } finally {
-            setLoading(false)
-        }
-    })
-
-    const filtered = () => {
-        const q = query().trim().toLowerCase()
-        if (!q) return projects()
-        return projects().filter((p) => (p.title || '').toLowerCase().includes(q) || (p.overview || '').toLowerCase().includes(q))
-    }
-
-    const openCards = (p: Project) => (p.cards || []).filter((c) => !c.dismissed && !c.done).length
-
-    const nav = createListboxNav(filtered, (p) => props.onPick(p), props.onClose)
-
-    return (
-        <PickerShell title="Reference a project" onClose={props.onClose}>
-            <input
-                autofocus
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
-                onKeyDown={nav.onKeyDown}
-                placeholder="Search projects by title…"
-                class="bg-element border-element-accent text-main mb-2 w-full rounded-md border px-3 py-2 text-sm focus:outline-none"
-            />
-            <div ref={nav.setListRef} class="max-h-72 overflow-y-auto">
-                <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loading…</p>}>
-                    <Show when={filtered().length > 0} fallback={<p class="text-sub/60 p-2 text-sm italic">No projects.</p>}>
-                        <For each={filtered()}>
-                            {(p, index) => (
-                                <button
-                                    onClick={() => props.onPick(p)}
-                                    onMouseMove={() => nav.setActive(index())}
-                                    class="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left transition-colors hover:cursor-pointer"
-                                    classList={{
-                                        'bg-element-accent': nav.active() === index(),
-                                        'hover:bg-element-accent': nav.active() !== index(),
-                                    }}
-                                >
-                                    <span
-                                        class="material-symbols-outlined shrink-0 text-base"
-                                        style={{ color: p.accent || 'var(--color-highlight-strongest)' }}
-                                    >
-                                        {p.icon || 'space_dashboard'}
-                                    </span>
-                                    <span class="text-main min-w-0 flex-1 truncate text-sm font-bold">{p.title || 'Untitled project'}</span>
-                                    <span class="text-sub shrink-0 text-xs">{openCards(p)} open</span>
-                                </button>
-                            )}
-                        </For>
-                    </Show>
-                </Show>
-            </div>
-        </PickerShell>
-    )
-}
-
-// --- canvas picker ---
-
-const CanvasPicker: Component<{ excludeId: string; onPick: (c: Canvas) => void; onClose: () => void }> = (props) => {
-    const [query, setQuery] = createSignal('')
-    const [boards, setBoards] = createSignal<Canvas[]>([])
-    const [loading, setLoading] = createSignal(true)
-
-    onMount(async () => {
-        try {
-            const data = await api.listCanvases()
-            setBoards((data ?? []).filter((c) => c.id !== props.excludeId))
-        } catch {
-            setBoards([])
-        } finally {
-            setLoading(false)
-        }
-    })
-
-    const filtered = () => {
-        const q = query().trim().toLowerCase()
-        if (!q) return boards()
-        return boards().filter((c) => (c.title || '').toLowerCase().includes(q))
-    }
-
-    const nav = createListboxNav(filtered, (c) => props.onPick(c), props.onClose)
-
-    return (
-        <PickerShell title="Reference a canvas" onClose={props.onClose}>
-            <input
-                autofocus
-                value={query()}
-                onInput={(e) => setQuery(e.currentTarget.value)}
-                onKeyDown={nav.onKeyDown}
-                placeholder="Search canvases by title…"
-                class="bg-element border-element-accent text-main mb-2 w-full rounded-md border px-3 py-2 text-sm focus:outline-none"
-            />
-            <div ref={nav.setListRef} class="max-h-72 overflow-y-auto">
-                <Show when={!loading()} fallback={<p class="text-sub p-2 text-sm">Loading…</p>}>
-                    <Show when={filtered().length > 0} fallback={<p class="text-sub/60 p-2 text-sm italic">No other canvases.</p>}>
-                        <For each={filtered()}>
-                            {(c, index) => (
-                                <button
-                                    onClick={() => props.onPick(c)}
-                                    onMouseMove={() => nav.setActive(index())}
-                                    class="flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left transition-colors hover:cursor-pointer"
-                                    classList={{
-                                        'bg-element-accent': nav.active() === index(),
-                                        'hover:bg-element-accent': nav.active() !== index(),
-                                    }}
-                                >
-                                    <span class="text-main min-w-0 truncate text-sm font-bold">{c.title || 'Untitled canvas'}</span>
-                                    <span class="text-sub shrink-0 text-xs">{(c.nodes ?? []).length} nodes</span>
-                                </button>
-                            )}
-                        </For>
-                    </Show>
-                </Show>
-            </div>
-        </PickerShell>
-    )
-}
-
 const PickerShell: Component<{ title: string; onClose: () => void; children: any }> = (props) => (
     <PickerDialog title={props.title} onClose={props.onClose} layer="surface" position="absolute">
         {props.children}
@@ -2680,10 +2404,11 @@ const GuideOverlay: Component<{ onClose: () => void }> = (props) => (
                 <GuideRow icon="zoom_in" title="Zoom">Scroll the mouse wheel; the point under the cursor stays put.</GuideRow>
                 <GuideRow icon="add_box" title="Add nodes">Use the toolbar, or right-click empty space to drop a node where you click.</GuideRow>
                 <GuideRow icon="open_with" title="Move & edit">Drag a node from anywhere on its body except a link, a checkbox or a button, which take the click instead. Double-click a text, sticky or shape node to edit it.</GuideRow>
-                <GuideRow icon="conversion_path" title="Connect">Hover a node and drag from one of its edge dots onto another node, or drop in empty space to create a new node already connected. Click a connector to remove it.</GuideRow>
+                <GuideRow icon="conversion_path" title="Connect">Drag an edge dot to another node, or drop it on empty space to add a connected node. Click the line to edit its label, direction or colour, or to remove it.</GuideRow>
+                <GuideRow icon="tune" title="Canvas tools">Find a node, arrange the Canvas or export it. Select several nodes to group them in a frame. Click the frame name to select the group, then drag any member to move it.</GuideRow>
                 <GuideRow icon="sticky_note_2" title="Text vs. sticky">Both are coloured cards, and a new one picks its colour for you. A sticky holds plain text; a text node is written the way a moment is, so markdown, images and embeds all work in it (up to {MAX_NODE_TEXT.toLocaleString()} characters).</GuideRow>
-                <GuideRow icon="alternate_email" title="Embeds in a text node">Type <code>[[id]]</code> for a moment, or <code>::todo:id::</code>, <code>::canvas:id::</code> and <code>::project:id::</code> for the modules. They render live, exactly as they do in a moment.</GuideRow>
-                <GuideRow icon="link" title="Reference nodes">Moment, todo, project and canvas references are nodes in their own right: the moment renders its body, the todo list is checkable in place, and the header opens the real thing.</GuideRow>
+                <GuideRow icon="alternate_email" title="Embeds in a text node">Type <code>[[</code> to search by name. Narrow the search with a prefix like <code>[[task:</code> or <code>[[doc:</code>.</GuideRow>
+                <GuideRow icon="link" title="Reference nodes">Choose Add reference or paste an Embed onto the Canvas. Find a Moment, Todo list, Task, Project, Card, Document, Canvas or Agenda.</GuideRow>
                 <GuideRow icon="open_in_full" title="Resize">Drag a node's bottom-right corner. Size persists.</GuideRow>
                 <GuideRow icon="highlight_alt" title="Multi-select">Switch to the Select tool, then drag a box over empty space. Shift-click nodes to add or remove.</GuideRow>
                 <GuideRow icon="grid_4x4" title="Snapping">Toggle snap-to-grid; positions and sizes follow the grid as you drag. While it is on, the button beside it brings every node already on the board onto the grid at once.</GuideRow>

@@ -369,6 +369,11 @@ export const api = {
         body: Partial<Pick<CanvasNode, 'x' | 'y' | 'w' | 'h' | 'z_order' | 'content' | 'style'>>,
     ) => request<CanvasNode>(`/api/v1/canvas-nodes/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
     deleteCanvasNode: (id: string) => request(`/api/v1/canvas-nodes/${id}`, { method: 'DELETE' }),
+    convertCanvasNode: (node: CanvasNode, destination_id: string, title: string) =>
+        request<CanvasNode>(`/api/v1/canvas-nodes/${node.id}/convert`, {
+            method: 'POST',
+            body: JSON.stringify({ kind: node.kind, content: node.content, destination_id, title }),
+        }),
     createCanvasEdge: (canvasId: string, fromNode: string, toNode: string) =>
         request<CanvasEdge>(`/api/v1/canvases/${canvasId}/edges`, {
             method: 'POST',
@@ -691,6 +696,10 @@ export type CanvasNodeKind =
     | 'todo-ref'
     | 'project-ref'
     | 'canvas-ref'
+    | 'doc-ref'
+    | 'task-ref'
+    | 'card-ref'
+    | 'agenda-ref'
 
 export interface CanvasNode {
     id: string

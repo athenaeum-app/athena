@@ -244,8 +244,21 @@ func ClearCompletedItems(id string) (*models.TodoList, error) {
 // CreateTodoItem appends an item to a list. parentID, when non-nil, nests the
 // item as a subtask (one level). Returns nil if the list is gone.
 func CreateTodoItem(listID, text string, parentID *string) (*models.TodoItem, error) {
+	tx, err := db.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	item, err := insertTodoItem(tx, listID, text, parentID)
+	if err != nil || item == nil {
+		return nil, err
+	}
+	return item, tx.Commit()
+}
+
+func insertTodoItem(tx *sql.Tx, listID, text string, parentID *string) (*models.TodoItem, error) {
 	var exists int
-	if err := db.DB.QueryRow(`SELECT 1 FROM todo_lists WHERE id = ?`, listID).Scan(&exists); err != nil {
+	if err := tx.QueryRow(`SELECT 1 FROM todo_lists WHERE id = ?`, listID).Scan(&exists); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
@@ -263,8 +276,10 @@ func CreateTodoItem(listID, text string, parentID *string) (*models.TodoItem, er
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	_ = db.DB.QueryRow(`SELECT COALESCE(MAX(position)+1, 0) FROM todo_items WHERE list_id = ?`, listID).Scan(&todoItem.Position)
-	_, err := db.DB.Exec(
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(position)+1, 0) FROM todo_items WHERE list_id = ?`, listID).Scan(&todoItem.Position); err != nil {
+		return nil, err
+	}
+	_, err := tx.Exec(
 		`INSERT INTO todo_items (id, list_id, text, done, position, parent_id, created_at, updated_at)
 		 VALUES (?, ?, ?, 0, ?, ?, ?, ?)`,
 		todoItem.ID, todoItem.ListID, todoItem.Text, todoItem.Position, parentID, todoItem.CreatedAt, todoItem.UpdatedAt,

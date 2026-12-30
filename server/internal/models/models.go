@@ -261,6 +261,10 @@ const (
 	CanvasNodeTodoRef    = "todo-ref"    // references a todo list by id (live summary)
 	CanvasNodeProjectRef = "project-ref" // references a project by id (live summary)
 	CanvasNodeCanvasRef  = "canvas-ref"  // references another canvas by id
+	CanvasNodeDocRef     = "doc-ref"
+	CanvasNodeTaskRef    = "task-ref"
+	CanvasNodeCardRef    = "card-ref"
+	CanvasNodeAgendaRef  = "agenda-ref" // content is a scope, not an entity ID
 )
 
 // CanvasNode is a single positioned element on a Canvas.

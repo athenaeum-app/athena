@@ -61,3 +61,17 @@ designed for.
 This does not supersede ADR-0017. The default for a moment embed *in a moment*
 is unchanged, and so are tokens, storage, live-reference resolution, permissions
 and the "unavailable" chip.
+
+## Reference picker and conversion
+
+Canvas uses the shared [Embed search](0019-one-picker-every-embed-kind.md).
+Add reference creates one node for any Embed kind. A pasted standalone token
+does the same. Inside a Text node, typing `[[` inserts an inline Embed.
+The Agenda carries its scope under the same rule as an inline Embed.
+
+Converting a Text node into a Moment or a sticky into a Task requires both
+Canvas management and the permission to create the destination. A transaction
+creates the entity and changes the existing node into a Reference node so
+connections survive and a retry cannot duplicate the entity. The server
+checks the source kind and content to avoid losing edits made in another
+session while the destination picker was open.

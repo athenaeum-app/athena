@@ -63,6 +63,22 @@ func appendMomentFilter(q string, args []any, filter *MomentFilter, prefix strin
 // the given tag IDs via moment_tags. authorID may be empty for migrated
 // legacy entries.
 func CreateMoment(archiveID, authorID, title, content string, tagIDs []string) (*models.Moment, error) {
+	tx, err := db.DB.Begin()
+	if err != nil {
+		return nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+	moment, err := insertMoment(tx, archiveID, authorID, title, content, tagIDs)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit moment: %w", err)
+	}
+	return moment, nil
+}
+
+func insertMoment(tx *sql.Tx, archiveID, authorID, title, content string, tagIDs []string) (*models.Moment, error) {
 	now := time.Now().UTC()
 	moment := &models.Moment{
 		ID:        uuid.NewString(),
@@ -79,12 +95,6 @@ func CreateMoment(archiveID, authorID, title, content string, tagIDs []string) (
 		moment.AuthorID = &aid
 	}
 
-	tx, err := db.DB.Begin()
-	if err != nil {
-		return nil, fmt.Errorf("begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
 	if _, err := tx.Exec(
 		`INSERT INTO moments (id, archive_id, author_id, title, content, timestamp, is_legacy, created_at, updated_at)
 		 VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
@@ -95,10 +105,6 @@ func CreateMoment(archiveID, authorID, title, content string, tagIDs []string) (
 
 	if err := insertMomentTags(tx, moment.ID, tagIDs); err != nil {
 		return nil, err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit moment: %w", err)
 	}
 	return moment, nil
 }

@@ -16,6 +16,7 @@ export const MobileMoreSheet: Component<{
     const Row = (p: { icon: string; label: string; onClick: () => void; danger?: boolean }) => (
         <button
             onClick={p.onClick}
+            aria-label={p.label}
             class="border-element-accent flex w-full items-center gap-3 border-b py-3.5 text-left last:border-b-0"
         >
             <span class="material-symbols-outlined text-xl" classList={{ 'text-danger': p.danger, 'text-sub': !p.danger }}>{p.icon}</span>

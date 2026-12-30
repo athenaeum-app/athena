@@ -1,4 +1,4 @@
-import { For, Show, type Component } from 'solid-js'
+import { createMemo, For, Show, type Component } from 'solid-js'
 import type { Canvas, CanvasNode } from '../api'
 
 // A schematic of a canvas: one rectangle per node, in the node's own colour,
@@ -22,9 +22,20 @@ export function boardBounds(nodes: CanvasNode[]): { x: number; y: number; w: num
 // board is a postage stamp or a wall.
 const padding = (bounds: { w: number; h: number }) => Math.max(bounds.w, bounds.h) * 0.05
 
+const referenceColors: Partial<Record<CanvasNode['kind'], string>> = {
+    'moment-ref': '#608ae5',
+    'todo-ref': '#22a484',
+    'task-ref': '#50bc95',
+    'project-ref': '#9168cb',
+    'card-ref': '#be7cde',
+    'doc-ref': '#dd9362',
+    'canvas-ref': '#de7194',
+    'agenda-ref': '#c2a144',
+}
+
 const colorOf = (node: CanvasNode): string => {
     try {
-        return (JSON.parse(node.style || '{}') as { color?: string }).color || 'var(--color-sub)'
+        return (JSON.parse(node.style || '{}') as { color?: string }).color || referenceColors[node.kind] || 'var(--color-sub)'
     } catch {
         return 'var(--color-sub)'
     }
@@ -35,7 +46,7 @@ const centre = (node: CanvasNode) => ({ x: node.x + node.w / 2, y: node.y + node
 export const CanvasThumbnail: Component<{ canvas: Canvas }> = (props) => {
     const nodes = () => props.canvas.nodes ?? []
     const bounds = () => boardBounds(nodes())
-    const nodeById = (id: string) => nodes().find((n) => n.id === id)
+    const nodeById = createMemo(() => new Map(nodes().map((node) => [node.id, node])))
     // Hairlines at board scale: a fixed stroke width would be invisible on a
     // large board and a slab on a small one.
     const stroke = () => Math.max(1, Math.max(bounds()!.w, bounds()!.h) * 0.004)
@@ -53,8 +64,8 @@ export const CanvasThumbnail: Component<{ canvas: Canvas }> = (props) => {
                 >
                     <For each={props.canvas.edges ?? []}>
                         {(edge) => {
-                            const from = nodeById(edge.from_node)
-                            const to = nodeById(edge.to_node)
+                            const from = nodeById().get(edge.from_node)
+                            const to = nodeById().get(edge.to_node)
                             if (!from || !to) return null
                             return (
                                 <line

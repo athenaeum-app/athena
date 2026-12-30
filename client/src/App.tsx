@@ -1298,6 +1298,8 @@ export const App: Component = () => {
                 <CanvasModule
                     onClose={closeCanvas}
                     canManage={canManageCanvas()}
+                    canCreateMoment={canCreateMoment()}
+                    canManageTodos={canManageTodos()}
                     initialCanvasId={requestedCanvasId()}
                     onOpenMoment={(id) => setFocusMomentId(id)}
                     onOpenTodo={() => setShowTodos(true)}

@@ -160,6 +160,10 @@ var allowedCanvasKinds = map[string]bool{
 	models.CanvasNodeTodoRef:    true,
 	models.CanvasNodeProjectRef: true,
 	models.CanvasNodeCanvasRef:  true,
+	models.CanvasNodeDocRef:     true,
+	models.CanvasNodeTaskRef:    true,
+	models.CanvasNodeCardRef:    true,
+	models.CanvasNodeAgendaRef:  true,
 }
 
 // CreateCanvasNode adds a node. Returns nil if the canvas is gone. style is an
@@ -269,9 +273,15 @@ func touchCanvas(id string) {
 }
 
 func getCanvasNode(id string) (*models.CanvasNode, error) {
+	return readCanvasNode(db.DB, id)
+}
+
+func readCanvasNode(source interface {
+	QueryRow(string, ...any) *sql.Row
+}, id string) (*models.CanvasNode, error) {
 	canvasNode := &models.CanvasNode{}
 	var style sql.NullString
-	err := db.DB.QueryRow(
+	err := source.QueryRow(
 		`SELECT id, canvas_id, kind, x, y, w, h, z_order, content, style, created_at, updated_at
 		 FROM canvas_nodes WHERE id = ?`, id,
 	).Scan(&canvasNode.ID, &canvasNode.CanvasID, &canvasNode.Kind, &canvasNode.X, &canvasNode.Y, &canvasNode.W, &canvasNode.H, &canvasNode.ZOrder, &canvasNode.Content, &style, &canvasNode.CreatedAt, &canvasNode.UpdatedAt)

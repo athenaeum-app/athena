@@ -77,10 +77,41 @@ async function seed(req: APIRequestContext): Promise<Seeded> {
 // the same moment and the same list, so assertions scope to the surface.
 const board = (page: Page) => page.getByTestId('canvas-surface')
 
+for (const mobile of [false, true]) {
+    test.describe(`Canvas Embed picker on ${mobile ? 'touch' : 'desktop'}`, () => {
+        test.use({ viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: mobile })
+
+        test('adds a scoped Agenda and completes a token inside a Text node', async ({ page }) => {
+            await signIn(page)
+            const title = mobile ? 'Touch picker' : 'Desktop picker'
+            await post(page.request, '/api/v1/canvases', { title })
+            await page.goto('/')
+            if (mobile) await page.getByRole('button', { name: 'More' }).click()
+            await page.getByRole('button', { name: 'Canvas', exact: true }).first().click()
+            if (mobile) await page.getByRole('button', { name: 'Canvases' }).click()
+            await page.getByText(title, { exact: true }).click()
+            await page.getByTitle('Add reference', { exact: true }).click()
+            await page.getByPlaceholder('Search references').fill('agenda:tasks only')
+            const results = page.getByTestId('canvas-reference-results')
+            await results.getByText('Agenda: tasks only').click()
+            await expect(board(page).locator('[data-node-kind="agenda-ref"]')).toBeVisible()
+            await page.getByTitle('Add text', { exact: true }).click()
+            const editor = board(page).locator('textarea')
+            await editor.fill('Due soon [[agenda:everything')
+            await expect(results.getByText('Agenda: everything due')).toBeVisible()
+            await editor.press('Enter')
+            await expect(editor).toHaveValue('Due soon ::agenda:all::')
+            const saved = page.waitForResponse(response => response.url().includes('/canvas-nodes/') && response.request().method() === 'PATCH')
+            await editor.blur()
+            expect((await (await saved).json()).content).toBe('Due soon ::agenda:all::')
+        })
+    })
+}
+
 async function openBoard(page: Page, mobile: boolean): Promise<void> {
     await page.goto('/')
     if (mobile) await page.getByRole('button', { name: 'More' }).click()
-    await page.getByRole('button', { name: 'Canvas' }).first().click()
+    await page.getByRole('button', { name: 'Canvas', exact: true }).first().click()
     // The canvas list is a rail on desktop and a drawer on the phone.
     if (mobile) await page.getByRole('button', { name: 'Canvases' }).click()
     await page.getByText(BOARD, { exact: true }).click()
@@ -159,7 +190,7 @@ test('a text node defers its body until it has been on screen', async ({ page })
 
     await page.setViewportSize({ width: 1440, height: 900 })
     await page.goto('/')
-    await page.getByRole('button', { name: 'Canvas' }).first().click()
+    await page.getByRole('button', { name: 'Canvas', exact: true }).first().click()
     await page.getByText('Tall column', { exact: true }).click()
     await expect(board(page).getByTestId('canvas-rich-text').first()).toBeVisible()
 
@@ -185,7 +216,7 @@ test('the add-node menu fits the window wherever it is opened', async ({ page })
     await page.mouse.click(surface.x + surface.width - 20, surface.y + surface.height - 20, { button: 'right' })
     const menu = page.getByTestId('canvas-context-menu')
     await expect(menu).toBeVisible()
-    await expect(menu.getByText('Canvas reference')).toBeVisible()
+    await expect(menu.getByText('Add reference')).toBeVisible()
 
     const box = (await menu.boundingBox())!
     const view = page.viewportSize()!
