@@ -44,11 +44,11 @@ func ListCanvases() ([]models.Canvas, error) {
 	if len(ids) == 0 {
 		return out, nil
 	}
-	nodesByCanvas, err := getNodesForCanvases(ids)
+	nodesByCanvas, err := getNodesForCanvases(db.DB, ids)
 	if err != nil {
 		return nil, err
 	}
-	edgesByCanvas, err := getEdgesForCanvases(ids)
+	edgesByCanvas, err := getEdgesForCanvases(db.DB, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -65,8 +65,12 @@ func ListCanvases() ([]models.Canvas, error) {
 
 // GetCanvas fetches one canvas with its nodes and edges. Returns nil if not found.
 func GetCanvas(id string) (*models.Canvas, error) {
+	return getCanvasFrom(db.DB, id)
+}
+
+func getCanvasFrom(source *sql.DB, id string) (*models.Canvas, error) {
 	canvas := &models.Canvas{Nodes: []models.CanvasNode{}, Edges: []models.CanvasEdge{}}
-	err := db.DB.QueryRow(
+	err := source.QueryRow(
 		`SELECT id, title, author_id, created_at, updated_at FROM canvases WHERE id = ?`, id,
 	).Scan(&canvas.ID, &canvas.Title, &canvas.AuthorID, &canvas.CreatedAt, &canvas.UpdatedAt)
 	if err == sql.ErrNoRows {
@@ -75,14 +79,14 @@ func GetCanvas(id string) (*models.Canvas, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get canvas %s: %w", id, err)
 	}
-	nodes, err := getNodesForCanvases([]string{id})
+	nodes, err := getNodesForCanvases(source, []string{id})
 	if err != nil {
 		return nil, err
 	}
 	if canvasNodes := nodes[id]; canvasNodes != nil {
 		canvas.Nodes = canvasNodes
 	}
-	edges, err := getEdgesForCanvases([]string{id})
+	edges, err := getEdgesForCanvases(source, []string{id})
 	if err != nil {
 		return nil, err
 	}
@@ -297,13 +301,13 @@ func readCanvasNode(source interface {
 	return canvasNode, nil
 }
 
-func getNodesForCanvases(canvasIDs []string) (map[string][]models.CanvasNode, error) {
+func getNodesForCanvases(source *sql.DB, canvasIDs []string) (map[string][]models.CanvasNode, error) {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(canvasIDs)), ",")
 	args := make([]any, len(canvasIDs))
 	for i, id := range canvasIDs {
 		args[i] = id
 	}
-	rows, err := db.DB.Query(
+	rows, err := source.Query(
 		`SELECT id, canvas_id, kind, x, y, w, h, z_order, content, style, created_at, updated_at
 		 FROM canvas_nodes WHERE canvas_id IN (`+placeholders+`) ORDER BY z_order ASC`,
 		args...,
@@ -331,13 +335,13 @@ func getNodesForCanvases(canvasIDs []string) (map[string][]models.CanvasNode, er
 // --- Canvas edges (connectors) ---
 
 // getEdgesForCanvases returns edges grouped by canvas id.
-func getEdgesForCanvases(canvasIDs []string) (map[string][]models.CanvasEdge, error) {
+func getEdgesForCanvases(source *sql.DB, canvasIDs []string) (map[string][]models.CanvasEdge, error) {
 	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(canvasIDs)), ",")
 	args := make([]any, len(canvasIDs))
 	for i, id := range canvasIDs {
 		args[i] = id
 	}
-	rows, err := db.DB.Query(
+	rows, err := source.Query(
 		`SELECT id, canvas_id, from_node, to_node, created_at
 		 FROM canvas_edges WHERE canvas_id IN (`+placeholders+`) ORDER BY created_at ASC`,
 		args...,
