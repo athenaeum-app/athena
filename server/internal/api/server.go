@@ -231,6 +231,8 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/audit-log", auth.RequirePermission(permissions.ViewAuditLog)(http.HandlerFunc(s.handleGetAuditLog)))
 
 	// Settings
+	s.mux.Handle("GET /api/v1/settings/channel", auth.RequireAuth(http.HandlerFunc(s.handleReleaseChannel)))
+	s.mux.Handle("POST /api/v1/settings/channel", auth.RequirePermission(permissions.ManageServer)(http.HandlerFunc(s.handleReleaseChannel)))
 	s.mux.Handle("GET /api/v1/settings/asset-cleanup", auth.RequirePermission(permissions.ManageServer)(http.HandlerFunc(s.handleAssetCleanup)))
 	s.mux.Handle("POST /api/v1/settings/asset-cleanup", auth.RequirePermission(permissions.ManageServer)(http.HandlerFunc(s.handleAssetCleanup)))
 	s.mux.Handle("GET /api/v1/settings", auth.RequireAuth(http.HandlerFunc(s.handleGetSettings)))

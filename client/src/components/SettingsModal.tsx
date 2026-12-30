@@ -1,5 +1,6 @@
 import { createSignal, For, Show, onMount, onCleanup, type Component } from 'solid-js'
 import { Modal } from './Modal'
+import { ChannelSettings } from './ReleaseChannel'
 import { createSettingsSections, SettingsSection, SettingsSectionNav } from './SettingsSection'
 import { useIsDesktop } from '../media'
 import {
@@ -265,7 +266,7 @@ export const SettingsModal: Component<SettingsModalProps> = (props) => {
                         <KeybindsTab />
                     </Show>
                     <Show when={tab() === 'server'}>
-                        <ServerTab />
+                        <ServerTab canManageBackups={hasPermission(props.myPermissions, PERM.MANAGE_BACKUPS)} />
                     </Show>
                     <Show when={tab() === 'backups'}>
                         <BackupsTab />
@@ -1964,7 +1965,7 @@ function formatUptime(seconds: number): string {
     return `${m}m`
 }
 
-const ServerTab: Component = () => {
+const ServerTab: Component<{ canManageBackups: boolean }> = (props) => {
     const ui = useUI()
     const [report, setReport] = createSignal<AssetCleanup>()
     const [days, setDays] = createSignal('')
@@ -2016,6 +2017,7 @@ const ServerTab: Component = () => {
 
     return (
         <div class="space-y-6">
+            <Show when={props.canManageBackups}><ChannelSettings /></Show>
             <div class="flex items-center justify-between">
                 <h3 class="text-main font-serif text-base font-semibold">Server Statistics</h3>
                 <button disabled={busy()} onClick={() => review('refresh')} class="text-sub hover:text-highlight-strongest text-xs font-bold hover:cursor-pointer">

@@ -416,6 +416,12 @@ export const api = {
         request<{ events: Event[]; current_version: number }>(`/api/v1/events?since=${since}&limit=${limit}`),
 
     // Settings
+    getReleaseChannel: () => request<ReleaseStatus>('/api/v1/settings/channel'),
+    changeReleaseChannel: (action: ReleaseAction, recoveryAt?: string) =>
+        request<{ queued: boolean }>('/api/v1/settings/channel', {
+            method: 'POST',
+            body: JSON.stringify({ action, recoveryAt }),
+        }),
     reviewAssets: (purge = false) =>
         request<AssetCleanup>('/api/v1/settings/asset-cleanup', { method: purge ? 'POST' : 'GET' }),
     getSettings: () => request<Record<string, string>>('/api/v1/settings'),
@@ -824,6 +830,21 @@ export interface PublicUser {
     id: string
     username: string
     online: boolean
+}
+
+export type ReleaseChannel = 'stable' | 'experimental'
+export type ReleaseAction = ReleaseChannel | 'rollback' | 'recover'
+export interface ReleaseStatus {
+    channel: ReleaseChannel
+    configured?: boolean
+    online?: boolean
+    busy?: boolean
+    paused?: boolean
+    version?: string
+    stableVersion?: string
+    recoveryAt?: string
+    canRollback?: boolean
+    error?: string
 }
 
 export interface AssetCleanup {

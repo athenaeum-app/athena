@@ -50,6 +50,13 @@ RUN CGO_ENABLED=0 go build \
 FROM alpine:3.20
 RUN apk add --no-cache ca-certificates tzdata
 
+# Changes that prevent older binaries from safely editing the library
+# require a new format and a planned Stable upgrade.
+ARG ATHENA_VERSION=dev
+LABEL org.athenaeum.version=${ATHENA_VERSION} org.athenaeum.rollback-format=1
+ARG ATHENA_RELEASE_CHANNEL=stable
+ENV ATHENA_RELEASE_CHANNEL=${ATHENA_RELEASE_CHANNEL}
+
 WORKDIR /app
 COPY --from=server-build /out/athena-server /app/athena-server
 

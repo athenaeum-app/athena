@@ -1,0 +1,12 @@
+.git
+.athena-recovery
+channel-control
+data
+server/data
+server/athena-server*
+server/client/web
+node_modules
+**/node_modules
+client/e2e/.data
+client/test-results
+client/playwright-report

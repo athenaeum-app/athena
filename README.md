@@ -70,6 +70,10 @@ unreleased change, build from a checkout:
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
 
+For an opt-in, server-wide Stable or Experimental channel with independent
+recovery, follow the [release channel runbook](docs/release-channels.md).
+That deployment replaces Watchtower.
+
 Athena serves plain HTTP and expects a proxy in front of it to terminate TLS.
 Session cookies are `Secure` only when the Go server itself sees TLS, so behind
 a terminating proxy they will not carry that flag; they stay `HttpOnly` with

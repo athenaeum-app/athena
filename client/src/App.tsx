@@ -24,6 +24,7 @@ import { Line } from './components/Line'
 import { ChatModal } from './components/ChatModal'
 import { Editor, syncDraftAssets } from './components/Editor'
 import { SettingsModal } from './components/SettingsModal'
+import { ChannelBadge } from './components/ReleaseChannel'
 import { AdminModal } from './components/AdminModal'
 import { TodoModule } from './components/TodoModule'
 import { ProjectsModule, type HubTab } from './components/ProjectsModule'
@@ -982,6 +983,7 @@ export const App: Component = () => {
                         Athena v{__APP_VERSION__}
                         {import.meta.env.DEV ? ' [DEV BUILD]' : ''}
                     </h1>
+                    <Show when={auth.user()}><ChannelBadge /></Show>
                 </div>
                 <div aria-hidden="true" />
             </header>

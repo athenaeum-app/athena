@@ -1,0 +1,19 @@
+# Opt-in replacement for the Watchtower deployment. The host controller
+# supplies an immutable local image and checks the library before restart.
+services:
+  athena:
+    extends:
+      file: docker-compose.yml
+      service: athena
+    image: ${ATHENA_IMAGE:?Run ops/channels.py instead of starting this file directly}
+    pull_policy: never
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"
+    environment:
+      ATHENA_CHANNEL_DIR: /control
+    volumes:
+      - ./channel-control:/control
+    healthcheck:
+      interval: 3s
+      timeout: 3s
+      retries: 10

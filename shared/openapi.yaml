@@ -1915,6 +1915,68 @@ paths:
 
   # --- Settings ---
 
+  /settings/channel:
+    get:
+      summary: Get the running release channel
+      description: Recovery and host status require both MANAGE_SERVER and MANAGE_BACKUPS.
+      security:
+        - cookieAuth: []
+      responses:
+        '200':
+          description: Running release channel and optional management details.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [channel]
+                properties:
+                  channel: { type: string, enum: [stable, experimental] }
+                  configured: { type: boolean }
+                  online: { type: boolean }
+                  busy: { type: boolean }
+                  paused: { type: boolean }
+                  version: { type: string }
+                  stableVersion: { type: string }
+                  recoveryAt: { type: string, format: date-time }
+                  canRollback: { type: boolean }
+                  error: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    post:
+      summary: Queue a server-wide channel change or recovery
+      description: Requires MANAGE_SERVER and MANAGE_BACKUPS. Recovery must match the current recoveryAt exactly.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [stable, experimental, rollback, recover] }
+                recoveryAt: { type: string, format: date-time }
+      responses:
+        '202':
+          description: Request queued for the host release manager.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  queued: { type: boolean }
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '503':
+          description: Release manager unavailable.
+
   /settings/asset-cleanup:
     get:
       summary: Review unused assets and start grace periods without deleting assets

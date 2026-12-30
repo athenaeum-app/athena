@@ -7,6 +7,9 @@ server/*.db-*
 
 # Live data from a docker-compose run at the repo root
 /data/
+/channel-control/
+/.athena-recovery/
+/ops/__pycache__/
 
 # Node / root + client
 /node_modules/
@@ -59,3 +62,5 @@ server/cmd/athena-server/repair_assets_test.go
 server/cmd/athena-server/repair_timestamps.go
 server/cmd/athena-server/repair_timestamps_test.go
 /MIGRATION.md
+/.go-cache/
+/client/debug.log
