@@ -78,9 +78,13 @@ test.describe('Moments column', () => {
         await page.goto('/')
         const column = page.getByTestId('feed-column')
         await expect(column).toBeVisible()
-        // Every sample rendered before measuring.
+        // Offscreen cards initially show plain text. Measure each sample
+        // while its rich body is actually laid out in the scroll window.
         for (const [title] of samples) {
-            await expect(column.getByText(title, { exact: true }).first()).toBeAttached()
+            const card = column.getByTestId('moment-card').filter({ has: page.getByText(title, { exact: true }) })
+            await card.scrollIntoViewIfNeeded()
+            await expect(card.locator('.prose').first()).toBeVisible()
+            expect(await horizontalScrollers(page)).toEqual([])
         }
         await expect(column.locator('table')).toBeAttached()
 
