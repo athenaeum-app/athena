@@ -202,6 +202,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/canvases", auth.RequireAuth(http.HandlerFunc(s.handleListCanvases)))
 	s.mux.Handle("GET /api/v1/canvases/{id}", auth.RequireAuth(http.HandlerFunc(s.handleGetCanvas)))
 	s.mux.Handle("POST /api/v1/canvases", auth.RequirePermission(permissions.ManageCanvas)(http.HandlerFunc(s.handleCreateCanvas)))
+	s.mux.Handle("POST /api/v1/canvases/collect", auth.RequirePermission(permissions.ManageCanvas)(http.HandlerFunc(s.handleCollectCanvas)))
 	s.mux.Handle("PATCH /api/v1/canvases/{id}", auth.RequirePermission(permissions.ManageCanvas)(http.HandlerFunc(s.handleUpdateCanvas)))
 	s.mux.Handle("DELETE /api/v1/canvases/{id}", auth.RequirePermission(permissions.ManageCanvas)(http.HandlerFunc(s.handleDeleteCanvas)))
 	s.mux.Handle("POST /api/v1/canvases/{id}/nodes", auth.RequirePermission(permissions.ManageCanvas)(http.HandlerFunc(s.handleCreateCanvasNode)))
