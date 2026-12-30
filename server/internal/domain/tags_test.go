@@ -2,6 +2,41 @@ package domain
 
 import "testing"
 
+func TestTagRenameAcrossArchives(t *testing.T) {
+	setupDB(t)
+	tag, _ := CreateTag("Books", "#ff0000")
+	other, _ := CreateTag("Research", "#ff0000")
+	if _, err := CreateTag(" books ", "#ff0000"); err != ErrTagNameTaken {
+		t.Fatalf("duplicate create: %v", err)
+	}
+	var ids []string
+	for _, name := range []string{"Personal", "Work"} {
+		archive, _ := CreateArchive(name)
+		moment, _ := CreateMoment(archive.ID, "", "Reading", "To review", []string{tag.ID})
+		ids = append(ids, moment.ID)
+	}
+	duplicate := " " + other.Name + " "
+	colour := "#1a2b3c"
+	if _, err := UpdateTag(tag.ID, &duplicate, &colour); err != ErrTagNameTaken {
+		t.Fatalf("duplicate rename: %v", err)
+	}
+	blank := " "
+	if _, err := UpdateTag(tag.ID, &blank, nil); err != ErrTagNameEmpty {
+		t.Fatalf("empty rename: %v", err)
+	}
+	name := " Library "
+	updated, err := UpdateTag(tag.ID, &name, &colour)
+	if err != nil || updated.Name != "Library" || updated.Color != colour {
+		t.Fatalf("rename: %+v, %v", updated, err)
+	}
+	for _, id := range ids {
+		moment, err := GetMoment(id)
+		if err != nil || len(moment.TagIDs) != 1 || moment.TagIDs[0] != updated.ID {
+			t.Fatalf("rename lost association: %+v, %v", moment, err)
+		}
+	}
+}
+
 func TestTagCRUD(t *testing.T) {
 	setupDB(t)
 

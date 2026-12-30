@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@solidjs/testing-library'
 import userEvent from '@testing-library/user-event'
 import { TagBar } from './TagBar'
-import type { Tag } from '../api'
+import { api, type Tag } from '../api'
 
 const tags: Tag[] = [
     { id: 't1', name: 'work', color: '#3b82f6', created_at: '', updated_at: '' },
@@ -27,6 +27,34 @@ function setup(overrides: Partial<Parameters<typeof TagBar>[0]> = {}) {
 }
 
 describe('TagBar', () => {
+    it('offers a library-wide rename without changing filters or colliding with another tag', async () => {
+        const facets = vi.spyOn(api, 'getTagFacets').mockResolvedValue({ counts: { t1: 7 } })
+        const update = vi.spyOn(api, 'updateTag').mockResolvedValue(tags[0])
+        try {
+            const { onToggleTag } = setup()
+            fireEvent.contextMenu(screen.getByText('#work'))
+            expect(await screen.findByText('Changes apply to 7 Moments across the library.')).toBeInTheDocument()
+            const name = screen.getByLabelText('Name')
+            const save = screen.getByRole('button', { name: 'Save' })
+            fireEvent.input(name, { target: { value: ' IDEA ' } })
+            expect(save).toBeDisabled()
+            fireEvent.input(name, { target: { value: ' Client work ' } })
+            await userEvent.click(save)
+            expect(update).toHaveBeenCalledWith('t1', 'Client work', undefined)
+            expect(onToggleTag).not.toHaveBeenCalled()
+        } finally {
+            facets.mockRestore()
+            update.mockRestore()
+        }
+    })
+
+    it('keeps management controls hidden without permission', () => {
+        setup({ canManage: false })
+        fireEvent.contextMenu(screen.getByText('#work'))
+        expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+        expect(screen.queryByLabelText('Edit Tag work')).not.toBeInTheDocument()
+    })
+
     it('renders a button per tag', () => {
         setup()
         expect(screen.getByText('#work')).toBeInTheDocument()

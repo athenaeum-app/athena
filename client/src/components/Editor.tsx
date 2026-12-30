@@ -253,7 +253,10 @@ export const Editor: Component<EditorProps> = (props) => {
         const all = props.tags || []
         return ids.map((id) => all.find((t) => t.id === id)).filter((t): t is Tag => !!t)
     }
-    const [selectedTags, setSelectedTags] = createSignal<Tag[]>(initialTags())
+    const [chosenTags, setSelectedTags] = createSignal<Tag[]>(initialTags())
+    // A newly created Tag can arrive before the shared list refetches. Once
+    // present, the shared ID supplies live names and colours for open drafts.
+    const selectedTags = () => chosenTags().map((tag) => props.tags?.find((current) => current.id === tag.id) ?? tag)
 
     // Whether the archive came from the user rather than from context. Until it
     // does, the composer follows whatever archive you are looking at; once you

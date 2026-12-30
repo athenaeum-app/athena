@@ -495,6 +495,10 @@ func (s *Server) handleCreateTag(w http.ResponseWriter, r *http.Request) {
 
 	user := auth.UserFromContext(r.Context())
 	tag, err := domain.CreateTag(req.Name, req.Color)
+	if errors.Is(err, domain.ErrTagNameTaken) || errors.Is(err, domain.ErrTagNameEmpty) {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create tag")
 		return
@@ -520,8 +524,16 @@ func (s *Server) handleUpdateTag(w http.ResponseWriter, r *http.Request) {
 
 	user := auth.UserFromContext(r.Context())
 	tag, err := domain.UpdateTag(id, req.Name, req.Color)
-	if err != nil {
+	if errors.Is(err, domain.ErrTagNameTaken) || errors.Is(err, domain.ErrTagNameEmpty) {
 		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to update tag")
+		return
+	}
+	if tag == nil {
+		writeError(w, http.StatusNotFound, "tag not found")
 		return
 	}
 

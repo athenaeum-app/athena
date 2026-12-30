@@ -2,6 +2,7 @@ package domain
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -11,8 +12,45 @@ import (
 	"github.com/google/uuid"
 )
 
+var (
+	ErrTagNameTaken = errors.New("a tag with that name already exists")
+	ErrTagNameEmpty = errors.New("tag name is required")
+)
+
+// Existing libraries can contain case variants, so a unique index would fail
+// on upgrade. Compare names in the write transaction without merging old IDs.
+func validateTagName(tx *sql.Tx, id, name string) error {
+	if name == "" {
+		return ErrTagNameEmpty
+	}
+	rows, err := tx.Query("SELECT name FROM tags WHERE id <> ?", id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var existing string
+		if err := rows.Scan(&existing); err != nil {
+			return err
+		}
+		if strings.EqualFold(strings.TrimSpace(existing), name) {
+			return ErrTagNameTaken
+		}
+	}
+	return rows.Err()
+}
+
 // CreateTag inserts a new tag with a generated UUID.
 func CreateTag(name, color string) (*models.Tag, error) {
+	tx, err := db.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	name = strings.TrimSpace(name)
+	if err := validateTagName(tx, "", name); err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	tag := &models.Tag{
 		ID:        uuid.NewString(),
@@ -21,14 +59,14 @@ func CreateTag(name, color string) (*models.Tag, error) {
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
-	_, err := db.DB.Exec(
+	_, err = tx.Exec(
 		`INSERT INTO tags (id, name, color, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
 		tag.ID, tag.Name, tag.Color, tag.CreatedAt, tag.UpdatedAt,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("insert tag: %w", err)
 	}
-	return tag, nil
+	return tag, tx.Commit()
 }
 
 // GetTag fetches a single tag by ID. Returns nil if not found.
@@ -70,32 +108,44 @@ func ListTags() ([]models.Tag, error) {
 
 // UpdateTag performs a partial update: only non-nil fields are written.
 func UpdateTag(id string, name, color *string) (*models.Tag, error) {
+	if name == nil && color == nil {
+		return GetTag(id)
+	}
+	tx, err := db.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	now := time.Now().UTC()
 
 	sets := []string{}
 	args := []any{}
 	if name != nil {
+		trimmed := strings.TrimSpace(*name)
+		if err := validateTagName(tx, id, trimmed); err != nil {
+			return nil, err
+		}
 		sets = append(sets, "name = ?")
-		args = append(args, *name)
+		args = append(args, trimmed)
 	}
 	if color != nil {
 		sets = append(sets, "color = ?")
 		args = append(args, *color)
 	}
-	if len(sets) == 0 {
-		return GetTag(id)
-	}
 	sets = append(sets, "updated_at = ?")
 	args = append(args, now, id)
 
 	updateSQL := `UPDATE tags SET ` + strings.Join(sets, ", ") + ` WHERE id = ?`
-	res, err := db.DB.Exec(updateSQL, args...)
+	res, err := tx.Exec(updateSQL, args...)
 	if err != nil {
 		return nil, fmt.Errorf("update tag %s: %w", id, err)
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return nil, nil
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
 	}
 	return GetTag(id)
 }

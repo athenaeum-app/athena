@@ -1,13 +1,13 @@
-import { For, Show, type Component } from 'solid-js'
+import { createSignal, For, Show, type Component } from 'solid-js'
 import type { Tag } from '../api'
 import { contrastingTextColor } from '../tagColors'
-import { useUI } from '../ui'
+import { EditTagDialog } from './EditTagDialog'
 import { createLongPress } from '../longPress'
 import { EMPTY_FEED_FILTERS, activeFilterCount, type FeedFilters } from './Feed'
 import { visibleTags } from '../tagFacets'
 
-// The Filter sheet's body: tag filtering and deletion (tap to filter,
-// long-press to delete) unified with the date-range / media / link filters that
+// The Filter sheet's body: tag filtering and management (tap to filter,
+// long-press to edit) unified with the date-range / media / link filters that
 // lived in the desktop feed's filter popover. Tags are created in the moment
 // composer, not here; see TagBar for why.
 export const MobileFilterSheet: Component<{
@@ -23,31 +23,27 @@ export const MobileFilterSheet: Component<{
     // tagFacets.ts. null until the first facet response lands.
     availableTagIds?: Set<string> | null
 }> = (props) => {
-    const ui = useUI()
+    const [editing, setEditing] = createSignal<Tag>()
     const shown = () => visibleTags(props.tags, props.availableTagIds, props.selectedTagIds)
 
     const patch = (p: Partial<FeedFilters>) => props.onChangeFilters({ ...props.filters, ...p })
-
-    const tagActions = (tag: Tag) =>
-        ui.actionSheet({
-            title: `#${tag.name}`,
-            actions: [{ label: 'Delete tag', icon: 'delete', danger: true, onSelect: () => props.onDeleteTag(tag) }],
-        })
 
     return (
         <div class="flex flex-col gap-1">
             {/* Tags */}
             <div class="text-sub mt-2 mb-2 text-[11px] font-black uppercase tracking-widest">
-                Tags: tap to filter{props.canManageTags ? ' · long-press to delete' : ''}
+                Tags: tap to filter{props.canManageTags ? ' · long-press to edit' : ''}
             </div>
             <div class="flex flex-wrap gap-2">
                 <For each={shown()}>
                     {(tag) => {
-                        const lp = createLongPress(() => props.canManageTags && tagActions(tag))
+                        const lp = createLongPress(() => props.canManageTags && setEditing(tag))
                         const selected = () => props.selectedTagIds.includes(tag.id)
                         return (
                             <button
                                 {...lp.handlers}
+                                draggable={true}
+                                onDragStart={(event) => event.dataTransfer?.setData('application/x-athena-tag', tag.id)}
                                 onClick={() => {
                                     if (lp.consumed()) return
                                     props.onToggleTag(tag.id)
@@ -63,6 +59,10 @@ export const MobileFilterSheet: Component<{
                 </For>
 
             </div>
+
+            <Show when={props.canManageTags && editing()} keyed>
+                {(tag) => <EditTagDialog tag={tag} tags={props.tags} onDelete={props.onDeleteTag} onClose={() => setEditing(undefined)} />}
+            </Show>
 
             {/* Date range */}
             <div class="text-sub mt-5 mb-2 text-[11px] font-black uppercase tracking-widest">Date range</div>
