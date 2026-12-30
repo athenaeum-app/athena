@@ -60,6 +60,42 @@ func TestAReplyComesBackWithWhatItAnswers(t *testing.T) {
 	}
 }
 
+func TestChatRetriesKeepOneMessageAndRequireTheSameAuthor(t *testing.T) {
+	env := newTestEnv(t)
+	env.registerOwner(t)
+	parent := send(t, env, "What time?", "")
+	request := map[string]any{
+		"id":          "243c6880-234a-498b-925c-bec9a640341c",
+		"author_id":   parent["author_id"],
+		"reply_to_id": parent["id"],
+		"content":     "Noon",
+	}
+	for _, want := range []int{http.StatusCreated, http.StatusOK} {
+		status, reply := env.do(t, "POST", "/api/v1/chat", request)
+		if status != want || reply["id"] != request["id"] || reply["reply_to"] == nil {
+			t.Fatalf("retry: %d %v, want %d and same reply", status, reply, want)
+		}
+	}
+	request["content"] = "Different"
+	if status, _ := env.do(t, "POST", "/api/v1/chat", request); status != http.StatusConflict {
+		t.Fatalf("different body: %d", status)
+	}
+	request["content"] = "Noon"
+	request["author_id"] = "previous-account"
+	if status, _ := env.do(t, "POST", "/api/v1/chat", request); status != http.StatusForbidden {
+		t.Fatalf("wrong account: %d", status)
+	}
+	request["author_id"] = parent["author_id"]
+	request["id"] = "not-a-uuid"
+	if status, _ := env.do(t, "POST", "/api/v1/chat", request); status != http.StatusBadRequest {
+		t.Fatalf("invalid message id: %d", status)
+	}
+	status, messages := env.doList(t, "GET", "/api/v1/chat")
+	if status != http.StatusOK || len(messages) != 2 {
+		t.Fatalf("expected one original and one reply: %d %v", status, messages)
+	}
+}
+
 // The preview is one level deep. A reply to a reply says what it answers and
 // stops there, rather than handing the client a chain to walk.
 func TestAReplyToAReplyIsStillOneLevel(t *testing.T) {

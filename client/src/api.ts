@@ -410,8 +410,13 @@ export const api = {
         return request<ChatMessage[]>(`/api/v1/chat${queryString ? '?' + queryString : ''}`)
     },
 
-    sendChat: (content: string, replyToId?: string) =>
-        request<ChatMessage>('/api/v1/chat', { method: 'POST', body: JSON.stringify({ content, reply_to_id: replyToId ?? '' }) }),
+    sendChat: (content: string, replyToId?: string, id?: string, authorId?: string) =>
+        request<ChatMessage>('/api/v1/chat', {
+            method: 'POST',
+            // A dead connection must not keep every later send waiting.
+            signal: AbortSignal.timeout(30_000),
+            body: JSON.stringify({ id, author_id: authorId, content, reply_to_id: replyToId ?? '' }),
+        }),
     updateChat: (id: string, content: string) =>
         request<ChatMessage>(`/api/v1/chat/${id}`, { method: 'PATCH', body: JSON.stringify({ content }) }),
     deleteChat: (id: string) => request(`/api/v1/chat/${id}`, { method: 'DELETE' }),

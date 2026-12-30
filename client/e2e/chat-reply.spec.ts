@@ -60,6 +60,32 @@ for (const [name, viewport, touch] of [
     test.describe(`replying to a chat message (${name})`, () => {
         test.use({ viewport, hasTouch: touch })
 
+        test('a slow send leaves the next draft intact and a failed reply can be retried', async ({ page }) => {
+            await signIn(page)
+            await seed(page)
+            await openChat(page)
+            let release!: () => void
+            const delayed = new Promise<void>(resolve => { release = resolve })
+            await page.route('**/api/v1/chat', async route => {
+                if (route.request().method() !== 'POST') return route.continue()
+                await delayed
+                await route.abort('failed')
+            }, { times: 1 })
+            const answer = `slow reply (${name})`
+            await replyButton(page, GREETING).click()
+            await send(page, answer)
+            const row = messageRow(page, answer)
+            await expect(row.getByRole('status')).toContainText('Sending')
+            await expect(composer(page)).toHaveValue('')
+            await composer(page).fill('next draft')
+            release()
+            await row.getByRole('button', { name: 'Retry' }).click()
+            await expect(row.getByRole('status')).toHaveCount(0)
+            await expect(row).toHaveCount(1)
+            await expect(row.getByTestId('chat-reply-line')).toContainText(GREETING)
+            await expect(composer(page)).toHaveValue('next draft')
+        })
+
         test('names the message beside the composer without typing into it', async ({ page }) => {
             await signIn(page)
             await seed(page)

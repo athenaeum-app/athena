@@ -1,7 +1,10 @@
 import { createSignal, createMemo, createEffect, on, For, onMount, onCleanup, Show, type Component } from 'solid-js'
 import { api, type ChatMessage } from '../api'
 import { loadUsers, userName } from '../users'
-import { recentChat, watchChatFeed, refreshChatFeed, mutateChatFeed, sameChatMessage, CHAT_PAGE_SIZE } from '../chatFeed'
+import {
+    recentChat, watchChatFeed, refreshChatFeed, mutateChatFeed, sameChatMessage, CHAT_PAGE_SIZE,
+    outgoingChat, queueChat, dismissChat, retryChat, type OutgoingMessage,
+} from '../chatFeed'
 import { keybinds, matchEvent } from '../keybinds'
 import { formatTime, formatDayHeading, formatNumericDateTime } from '../format'
 import { useAuth } from '../auth'
@@ -44,7 +47,7 @@ interface ChatPanelProps {
 // though the author has not changed, because the time is the point of the
 // header. A new day always starts a header and a divider.
 interface GroupedMessage {
-    msg: ChatMessage
+    msg: ChatMessage | OutgoingMessage
     showHeader: boolean
     // The day's heading on the first message of that day, null on every other.
     dayHeading: string | null
@@ -358,27 +361,18 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         mutateChatFeed(fn)
     }
 
-    // Full render pipeline + unified editor: send through the shared chat
-    // editor, append optimistically, reconcile on reply.
+    // Hand ownership to the shared queue before the editor resets. Waiting
+    // for the network here would clear anything typed during the round trip.
     const sendMessage = async (content: string) => {
         const text = content.trim()
-        if (!text) return
-        const answering = replyTo()
-        // Cleared before the request rather than after it: the bar belongs to
-        // the message that has just gone, and leaving it standing would hang
-        // the next one off the same target by accident.
+        const author = myId()
+        if (!text || !author) return
+        if (searchOpen()) closeSearch()
+        if (hasNewer()) latest()
+        stickToBottom = true
+        queueChat(author, text, replyTo())
         setReplyTo(null)
-        try {
-            const msg = await api.sendChat(text, answering?.id)
-            if (hasNewer()) latest()
-            applyLocal((prev) => [...prev, msg])
-            // Sending is an unambiguous "I want to be at the latest".
-            stickToBottom = true
-            scrollToBottom()
-        } catch (err) {
-            console.error('Failed to send message:', err)
-            ui.toast('Could not send message.', 'error')
-        }
+        requestAnimationFrame(scrollToBottom)
     }
 
     const startEdit = (msg: ChatMessage) => {
@@ -613,7 +607,8 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         const out: GroupedMessage[] = []
         const nextCache = new Map<string, GroupedMessage>()
         let prev: ChatMessage | null = null
-        for (const msg of messages()) {
+        const local = hasNewer() ? [] : outgoingChat(myId())
+        for (const msg of [...messages(), ...local]) {
             const created = new Date(msg.created_at)
             const prevCreated = prev ? new Date(prev.created_at) : null
             const sameAuthor = prev ? (prev.author_id ? prev.author_id === msg.author_id : prev.display_name === msg.display_name) : false
@@ -712,15 +707,16 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                 <Show when={loadingOlder()}>
                     <p class="bg-element-matte text-sub pointer-events-none absolute inset-x-0 top-0 z-10 py-2 text-center text-xs">Loading earlier messages…</p>
                 </Show>
-                <Show when={messages().length === 0 && !loading()}>
+                <Show when={grouped().length === 0 && !loading()}>
                     <p class="text-sub/60 text-center text-sm italic">No messages yet. Type a quick thought!</p>
                 </Show>
                 <For each={grouped()}>
                     {({ msg, showHeader, dayHeading }) => {
+                        const pending = 'delivery' in msg ? msg : undefined
                         // Long-press own messages → edit/delete on touch (the
                         // hover buttons below are invisible without a pointer).
                         const lp = createLongPress(() => {
-                            if (editingId() === msg.id) return
+                            if (pending || editingId() === msg.id) return
                             const actions = []
                             // First, and ungated: replying is the one action
                             // that applies to someone else's message too.
@@ -817,7 +813,18 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                                                         onOpenProject={props.onOpenProject}
                                                         onOpenDoc={props.onOpenDoc}
                                                     />
-                                                    <LinkPreviewList content={msg.content} />
+                                                    <Show when={!pending}><LinkPreviewList content={msg.content} /></Show>
+                                                    <Show when={pending}>
+                                                        {(row) => (
+                                                            <div role="status" class="text-sub mt-1 flex flex-wrap items-center gap-3 text-xs">
+                                                                <Show when={row().delivery === 'failed'} fallback="Sending…">
+                                                                    <span class="text-danger">Send not confirmed</span>
+                                                                    <button class="text-highlight-strong font-bold hover:underline" onClick={() => retryChat(row())}>Retry</button>
+                                                                    <button class="hover:underline" onClick={() => dismissChat(row())}>Dismiss</button>
+                                                                </Show>
+                                                            </div>
+                                                        )}
+                                                    </Show>
                                                     <Show when={wasEdited(msg)}>
                                                         <span class="text-sub/60 ml-1 text-[10px]">(edited)</span>
                                                     </Show>
@@ -860,7 +867,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
                                     </div>
 
                                     {/* Hover actions, each gated on its own permission */}
-                                    <Show when={(canReply() || canEdit(msg) || canDelete(msg)) && editingId() !== msg.id}>
+                                    <Show when={!pending && (canReply() || canEdit(msg) || canDelete(msg)) && editingId() !== msg.id}>
                                         <div class="shrink-0 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                                             {/* Ungated by author: answering
                                                 someone else is the whole point. */}

@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js'
+import { batch, createSignal } from 'solid-js'
 import { api, type ChatMessage } from './api'
 
 // One poll of the newest chat messages, shared by every surface that shows
@@ -57,13 +57,22 @@ const merge = (prev: ChatMessage[], fresh: ChatMessage[]): ChatMessage[] =>
 // Concurrent callers (a second subscriber mounting mid-poll) share one request
 // rather than racing two responses into the same signal.
 let inFlight: Promise<void> | null = null
+let revision = 0
 
 export function refreshChatFeed(): Promise<void> {
     if (inFlight) return inFlight
+    const startedAt = revision
     inFlight = api
         .listChat({ limit: CHAT_PAGE_SIZE })
         .then((msgs) => {
-            setRecentChat((prev) => merge(prev, msgs.reverse()))
+            // A poll started before a local write can finish after it.
+            if (revision !== startedAt) return
+            batch(() => {
+                setRecentChat((prev) => merge(prev, msgs.reverse()))
+                // The poll may have seen the insert before the POST response
+                // arrived, or after that response got lost.
+                setOutgoing((rows) => rows.filter((row) => !msgs.some((msg) => msg.id === row.id && msg.author_id === row.author_id)))
+            })
         })
         .catch(() => {
             /* polling is best-effort; the next cycle tries again */
@@ -79,7 +88,70 @@ export function refreshChatFeed(): Promise<void> {
 // window so every reader shows it at once. The next poll reconciles it against
 // the server; a failed mutation should call refreshChatFeed() to undo it.
 export function mutateChatFeed(fn: (msgs: ChatMessage[]) => ChatMessage[]): void {
+    revision++
     setRecentChat((prev) => fn(prev))
+}
+
+// Local rows must never become pagination cursors. Keep them beside the
+// server window so closing and reopening Chat cannot lose a failed reply.
+export interface OutgoingMessage extends ChatMessage {
+    author_id: string
+    delivery: 'sending' | 'failed'
+}
+const [outgoing, setOutgoing] = createSignal<OutgoingMessage[]>([])
+export const outgoingChat = (authorId: string | undefined) => outgoing().filter((row) => row.author_id === authorId)
+
+// Plain HTTP libraries do not have randomUUID. getRandomValues works there.
+const messageId = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(16))
+    bytes[6] = (bytes[6] & 15) | 64
+    bytes[8] = (bytes[8] & 63) | 128
+    return Array.from(bytes, (byte, index) => ([4, 6, 8, 10].includes(index) ? '-' : '') + byte.toString(16).padStart(2, '0')).join('')
+}
+
+export function queueChat(authorId: string, content: string, parent?: ChatMessage | null): void {
+    const now = new Date().toISOString()
+    const row: OutgoingMessage = {
+        id: messageId(), author_id: authorId, content, is_legacy: false,
+        created_at: now, updated_at: now, delivery: 'sending',
+        reply_to_id: parent?.id,
+        reply_to: parent ? {
+            id: parent.id, author_id: parent.author_id, display_name: parent.display_name,
+            content: parent.content, deleted: false,
+        } : undefined,
+    }
+    setOutgoing((previous) => [...previous, row])
+    deliver(row)
+}
+
+export function dismissChat(row: OutgoingMessage): void {
+    setOutgoing((previous) => previous.filter((item) => item !== row))
+}
+
+export function retryChat(row: OutgoingMessage): void {
+    if (row.delivery !== 'failed' || !outgoing().includes(row)) return
+    const retry: OutgoingMessage = { ...row, delivery: 'sending' }
+    setOutgoing((previous) => previous.map((item) => item === row ? retry : item))
+    deliver(retry)
+}
+
+// Preserve the order of quick successive sends. Never retry automatically:
+// the server may have committed even when the response was interrupted.
+let sending = Promise.resolve()
+function deliver(row: OutgoingMessage) {
+    sending = sending.then(async () => {
+        if (!outgoing().includes(row)) return
+        try {
+            const saved = await api.sendChat(row.content, row.reply_to_id, row.id, row.author_id)
+            if (!outgoing().includes(row)) return
+            batch(() => {
+                dismissChat(row)
+                mutateChatFeed((previous) => [...previous, saved].slice(-CHAT_PAGE_SIZE))
+            })
+        } catch {
+            setOutgoing((previous) => previous.map((item) => item === row ? { ...item, delivery: 'failed' } : item))
+        }
+    })
 }
 
 let watchers = 0

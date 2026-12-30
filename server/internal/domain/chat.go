@@ -2,6 +2,7 @@ package domain
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,9 +23,18 @@ type ChatCursor struct {
 // message (used during migration only); new messages always carry an author.
 // replyToID nil is an ordinary message; set makes it a reply to that message.
 func CreateChatMessage(authorID *string, displayName *string, content string, replyToID *string) (*models.ChatMessage, error) {
+	message, _, err := CreateChatMessageOnce(uuid.NewString(), authorID, displayName, content, replyToID)
+	return message, err
+}
+
+var ErrChatIDConflict = errors.New("chat message id already used")
+
+// A disconnected client cannot know whether its POST reached SQLite. Use the
+// primary key for retries, and only publish a creation event on the first insert.
+func CreateChatMessageOnce(id string, authorID, displayName *string, content string, replyToID *string) (*models.ChatMessage, bool, error) {
 	now := time.Now().UTC()
 	message := &models.ChatMessage{
-		ID:          uuid.NewString(),
+		ID:          id,
 		AuthorID:    authorID,
 		DisplayName: displayName,
 		Content:     content,
@@ -32,15 +42,31 @@ func CreateChatMessage(authorID *string, displayName *string, content string, re
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	_, err := db.DB.Exec(
+	result, err := db.DB.Exec(
 		`INSERT INTO chat_messages (id, author_id, display_name, content, is_legacy, reply_to_id, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, 0, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
 		message.ID, message.AuthorID, message.DisplayName, message.Content, message.ReplyToID, message.CreatedAt, message.UpdatedAt,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("insert chat message: %w", err)
+		return nil, false, fmt.Errorf("insert chat message: %w", err)
 	}
-	return message, nil
+	count, err := result.RowsAffected()
+	if err != nil {
+		return nil, false, err
+	}
+	if count == 1 {
+		return message, true, nil
+	}
+	existing, err := GetChatMessage(id)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing == nil || existing.DeletedAt != nil || existing.AuthorID == nil || authorID == nil ||
+		*existing.AuthorID != *authorID || existing.Content != content ||
+		(existing.ReplyToID == nil) != (replyToID == nil) || (replyToID != nil && *existing.ReplyToID != *replyToID) {
+		return nil, false, ErrChatIDConflict
+	}
+	return existing, false, nil
 }
 
 // GetChatMessage fetches a single chat message by ID. Returns nil if not found.

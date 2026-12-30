@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { api, type ChatMessage } from './api'
-import { recentChat, refreshChatFeed, mutateChatFeed, watchChatFeed } from './chatFeed'
+import { recentChat, refreshChatFeed, mutateChatFeed, watchChatFeed, outgoingChat, queueChat, retryChat } from './chatFeed'
 
-vi.mock('./api', () => ({ api: { listChat: vi.fn() } }))
+vi.mock('./api', () => ({ api: { listChat: vi.fn(), sendChat: vi.fn() } }))
 
 const message = (id: string, content: string, updated = '2026-01-01T00:00:00Z'): ChatMessage => ({
     id,
@@ -16,6 +16,51 @@ const message = (id: string, content: string, updated = '2026-01-01T00:00:00Z'):
 describe('the shared chat feed', () => {
     beforeEach(() => {
         vi.mocked(api.listChat).mockReset()
+        vi.mocked(api.sendChat).mockReset()
+        mutateChatFeed(() => [])
+    })
+
+    it('shows queued sends immediately, delivers them in order and ignores an older poll', async () => {
+        let completePoll!: (messages: ChatMessage[]) => void
+        vi.mocked(api.listChat).mockReturnValue(new Promise((resolve) => { completePoll = resolve }))
+        const poll = refreshChatFeed()
+        let acceptFirst!: (msg: ChatMessage) => void
+        vi.mocked(api.sendChat)
+            .mockReturnValueOnce(new Promise((resolve) => { acceptFirst = resolve }))
+            .mockImplementation(async (content, _, id) => message(id!, content))
+        queueChat('u1', 'one')
+        queueChat('u1', 'two')
+        const queued = outgoingChat('u1')
+        expect(queued.map((item) => item.content)).toEqual(['one', 'two'])
+        expect(outgoingChat('u2')).toHaveLength(0)
+        await vi.waitFor(() => expect(api.sendChat).toHaveBeenCalledTimes(1))
+        acceptFirst(message(queued[0].id, 'one'))
+        await vi.waitFor(() => expect(outgoingChat('u1')).toHaveLength(0))
+        completePoll([])
+        await poll
+        expect(recentChat().map((item) => item.content)).toEqual(['one', 'two'])
+    })
+
+    it('keeps a failed reply for retry and reconciles a poll that confirms it first', async () => {
+        let acceptRetry!: (msg: ChatMessage) => void
+        vi.mocked(api.sendChat)
+            .mockRejectedValueOnce(new Error('disconnected'))
+            .mockReturnValueOnce(new Promise((resolve) => { acceptRetry = resolve }))
+        queueChat('u1', 'answer', message('parent', 'question'))
+        await vi.waitFor(() => expect(outgoingChat('u1')[0]?.delivery).toBe('failed'))
+        const failed = outgoingChat('u1')[0]
+        expect(failed.reply_to?.content).toBe('question')
+        retryChat(failed)
+        retryChat(failed)
+        await vi.waitFor(() => expect(api.sendChat).toHaveBeenCalledTimes(2))
+        expect(api.sendChat).toHaveBeenLastCalledWith('answer', 'parent', failed.id, 'u1')
+        const confirmed = message(failed.id, 'answer')
+        vi.mocked(api.listChat).mockResolvedValue([confirmed])
+        await refreshChatFeed()
+        expect(outgoingChat('u1')).toHaveLength(0)
+        acceptRetry(confirmed)
+        await Promise.resolve()
+        expect(recentChat()).toEqual([confirmed])
     })
 
     it('publishes the newest window oldest-first, the order both readers render in', async () => {

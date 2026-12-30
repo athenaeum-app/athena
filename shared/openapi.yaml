@@ -433,6 +433,13 @@ components:
       type: object
       required: [content]
       properties:
+        id:
+          type: string
+          format: uuid
+          description: Optional lowercase UUIDv4 for retrying the same send without duplication.
+        author_id:
+          type: string
+          description: Optional check that the active account still matches the sender.
         content:
           type: string
         reply_to_id:
@@ -1711,6 +1718,14 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateChatMessageRequest'
       responses:
+        '200':
+          description: This send was already accepted for the same account, content and reply target.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatMessage'
+        '409':
+          $ref: '#/components/responses/Conflict'
         '201':
           description: Message created.
           content:

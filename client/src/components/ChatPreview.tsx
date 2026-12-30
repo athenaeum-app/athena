@@ -1,7 +1,8 @@
 import { For, Show, onMount, onCleanup, createMemo, type Component } from 'solid-js'
 import { type ChatMessage } from '../api'
 import { loadUsers, userName } from '../users'
-import { recentChat, chatFeedLoaded, watchChatFeed } from '../chatFeed'
+import { outgoingChat, recentChat, chatFeedLoaded, watchChatFeed } from '../chatFeed'
+import { useAuth } from '../auth'
 
 // Read-only preview of the last few chat messages for the docked Menu-column
 // widget (see prefs.chatWidgetFull): plain text, no composer, no edit/delete.
@@ -16,7 +17,8 @@ import { recentChat, chatFeedLoaded, watchChatFeed } from '../chatFeed'
 const PREVIEW_COUNT = 5
 
 export const ChatPreview: Component = () => {
-    const messages = createMemo(() => recentChat().slice(-PREVIEW_COUNT))
+    const auth = useAuth()
+    const messages = createMemo(() => [...recentChat(), ...outgoingChat(auth.user()?.id)].slice(-PREVIEW_COUNT))
 
     onMount(() => {
         loadUsers()
@@ -34,6 +36,9 @@ export const ChatPreview: Component = () => {
                             <div class="flex min-w-0 items-baseline gap-1.5 overflow-hidden">
                                 <span class="text-highlight-strong shrink-0 text-xs font-bold">{authorLabel(msg)}</span>
                                 <span class="text-sub min-w-0 truncate text-xs">{msg.content}</span>
+                                <Show when={'delivery' in msg}>
+                                    <span class="text-sub shrink-0 text-xs">{'delivery' in msg && msg.delivery === 'failed' ? 'Unconfirmed' : 'Sending…'}</span>
+                                </Show>
                             </div>
                         )}
                     </For>

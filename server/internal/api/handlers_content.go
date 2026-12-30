@@ -603,7 +603,9 @@ func (s *Server) handleListChat(w http.ResponseWriter, r *http.Request) {
 }
 
 type createChatMessageRequest struct {
-	Content string `json:"content"`
+	ID       string `json:"id,omitempty"`
+	AuthorID string `json:"author_id,omitempty"`
+	Content  string `json:"content"`
 	// Which message this answers. Empty is an ordinary message.
 	ReplyToID string `json:"reply_to_id"`
 }
@@ -619,11 +621,26 @@ func (s *Server) handleCreateChatMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	user := auth.UserFromContext(r.Context())
+	// The account can change while a message waits behind another send.
+	// The session remains the only source of authorship.
+	if req.AuthorID != "" && req.AuthorID != user.ID {
+		writeError(w, http.StatusForbidden, "chat account changed")
+		return
+	}
+	if req.ID == "" {
+		req.ID = uuid.NewString()
+	} else if parsed, err := uuid.Parse(req.ID); err != nil || parsed.String() != req.ID || parsed.Version() != 4 {
+		writeError(w, http.StatusBadRequest, "invalid message id")
+		return
+	}
+
 	// A reply to something that was never here at all is a bad request, not a
 	// message to write down. A reply to something soft-deleted in the moment
 	// between the click and the send is allowed through: it posts, and draws
 	// the same tombstone every other reply to a deleted message draws.
 	var replyToID *string
+	var preview *models.ChatReply
 	if req.ReplyToID != "" {
 		parent, err := domain.GetChatMessage(req.ReplyToID)
 		if err != nil || parent == nil {
@@ -631,16 +648,24 @@ func (s *Server) handleCreateChatMessage(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		replyToID = &parent.ID
+		preview = &models.ChatReply{ID: parent.ID, AuthorID: parent.AuthorID, DisplayName: parent.DisplayName, Deleted: parent.DeletedAt != nil}
+		if !preview.Deleted {
+			preview.Content = parent.Content
+		}
 	}
 
-	user := auth.UserFromContext(r.Context())
-	msg, err := domain.CreateChatMessage(&user.ID, nil, req.Content, replyToID)
+	msg, created, err := domain.CreateChatMessageOnce(req.ID, &user.ID, nil, req.Content, replyToID)
+	if errors.Is(err, domain.ErrChatIDConflict) {
+		writeError(w, http.StatusConflict, "chat message id already used")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create chat message")
 		return
 	}
-	if err := domain.AttachChatReply(msg); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to create chat message")
+	msg.ReplyTo = preview
+	if !created {
+		writeJSON(w, http.StatusOK, msg)
 		return
 	}
 
