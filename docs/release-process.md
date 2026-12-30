@@ -9,8 +9,8 @@ uses its current build and writes to the same library.
 Protect `master`, the `experimental` branch and `v*` tags. Limit publishing
 to trusted maintainers. Set a required reviewer on the GitHub Actions
 environment named `stable` and restrict deployments there to Stable version
-tags. **The environment name alone does not require a review.** Configure
-the rule in repository settings before relying on that gate. Maintainers
+tags. **The environment name alone does not require a review.** Publication
+stops if the workflow cannot verify a required reviewer rule. Maintainers
 still need the owner's explicit approval for the changes and release notes.
 
 ## Try a change
