@@ -215,17 +215,15 @@ function wrapTables(container: HTMLElement): void {
 // here from their dedicated highlight.js grammar packages since core
 // highlight.js doesn't include them. `gdscript` also self-aliases to `godot`.
 const languages = { ...common, luau, gdscript }
+// Register the grammars once. Only fenced or indented code blocks need
+// the HTML tree round trip through the highlighter.
+const highlighter = rehype().use(rehypeHighlight, { languages })
 
 // MarkdownText renders markdown content to HTML using micromark + GFM, then
 // runs rehype-highlight for syntax highlighting in fenced code blocks. The
 // rendered HTML is injected via innerHTML; the source is server-controlled
 // moment content, but it is sanitized on the way through micromark's HTML
 // output (micromark escapes raw HTML by default).
-//
-// Reference: v1's FancyTextRenderer.tsx for the rendering pipeline. v2 drops
-// the v1 attachment/reference extraction (no inline moment references in v2
-// yet) and the IntersectionObserver lazy-render (moments are already paginated
-// and small in number).
 export interface MarkdownTextProps {
     content: string
     class?: string
@@ -241,22 +239,18 @@ export const MarkdownText: Component<MarkdownTextProps> = (props) => {
             extensions: [gfm(), inlineFormatting(), { flow: { 45: thematicBreak } }],
             htmlExtensions: [gfmHtml(), inlineFormattingHtml()],
         })
-        // rehype-highlight operates on HAST; we feed it the parsed HTML and
-        // take back a serialized string. This keeps the v1 pipeline shape
-        // (micromark -> highlight) without pulling in a full rehype string
-        // parser: rehype.parse + rehype.stringify are bundled with the
-        // rehype package.
-        const file = rehype()
-            .use(rehypeHighlight, { languages })
-            .processSync({ value: raw })
-        containerRef.innerHTML = String(file)
+        const hasCode = raw.includes('<pre>')
+        containerRef.innerHTML = hasCode ? String(highlighter.processSync({ value: raw })) : raw
         // Before the gallery pass, which already expects to meet a <br> in an
         // image-only block (see isImageBlock).
         hardBreaks(containerRef)
         emDashes(containerRef)
-        groupGalleries(containerRef)
-        wrapTables(containerRef)
-        attachImageDownloads(containerRef)
+        if (raw.includes('<img')) {
+            groupGalleries(containerRef)
+            attachImageDownloads(containerRef)
+        }
+        if (raw.includes('<table')) wrapTables(containerRef)
+        if (hasCode) attachCopyButtons()
     }
 
     // Delegated click: any content image opens the Lightbox with the full set
@@ -271,12 +265,6 @@ export const MarkdownText: Component<MarkdownTextProps> = (props) => {
             at < 0 ? 0 : at,
         )
     }
-
-    // Re-render on content change.
-    createEffect(() => {
-        const _ = props.content
-        render()
-    })
 
     // Wire up copy buttons on code blocks after each render, matching v1's
     // FancyTextRenderer affordance.
@@ -319,22 +307,11 @@ export const MarkdownText: Component<MarkdownTextProps> = (props) => {
         })
     }
 
-    // Mutation observer is overkill here; we just re-run after each render
-    // via the effect above. Use a microtask to ensure DOM is updated.
-    let mo: MutationObserver | undefined
-    onMount(() => {
-        render()
-        attachCopyButtons()
-        if (containerRef) {
-            mo = new MutationObserver(() => attachCopyButtons())
-            mo.observe(containerRef, { childList: true, subtree: true })
-            containerRef.addEventListener('click', onImageClick)
-        }
-    })
-    onCleanup(() => {
-        mo?.disconnect()
-        containerRef?.removeEventListener('click', onImageClick)
-    })
+    // The effect also runs on mount. Replacing the tree again on mount
+    // would repeat parsing, highlighting and image setup for every body.
+    createEffect(render)
+    onMount(() => containerRef?.addEventListener('click', onImageClick))
+    onCleanup(() => containerRef?.removeEventListener('click', onImageClick))
 
     // prose-p:my-3: paragraph spacing has to read as a paragraph break. At
     // my-1 the gap was 4px against a 20px line-height, so a blank line typed in

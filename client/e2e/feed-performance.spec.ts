@@ -1,0 +1,40 @@
+import { expect, test, type Page } from '@playwright/test'
+
+async function openLongFeed(page: Page) {
+    const { needs_setup } = await (await page.request.get('/api/v1/setup')).json()
+    const auth = await page.request.post(needs_setup ? '/api/v1/auth/register' : '/api/v1/auth/login', {
+        data: { username: 'owner', password: 'password123', invite_id: '', stay_logged_in: true },
+    })
+    expect(auth.ok()).toBeTruthy()
+    const moments = Array.from({ length: 100 }, (_, index) => ({
+        id: `long-${index}`,
+        timestamp: new Date(2026, 1, 1, 0, 0, 100 - index).toISOString(),
+        title: `Page item ${index}`,
+        content: `**Markdown ${index}**\n\n\`\`\`js\nlet counter = ${index}\n\`\`\``,
+        archive_id: 'sample',
+        tag_ids: [],
+    }))
+    await page.route('**/api/v1/moments?*', route => route.fulfill({ json: moments }))
+    await page.route('**/api/v1/moments/pinned', route => route.fulfill({ json: [] }))
+    await page.route('**/api/v1/events?*', route => route.fulfill({ json: { events: [], current_version: 0 } }))
+    await page.goto('/')
+    return moments
+}
+
+test.describe('desktop Feed work', () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+
+    test('only renders nearby rich bodies and keeps them mounted after scrolling', async ({ page }) => {
+        await openLongFeed(page)
+        const cards = page.getByTestId('moment-card')
+        await expect(cards).toHaveCount(100)
+        await expect(cards.first().locator('pre .copy-btn')).toHaveCount(1)
+        expect(await cards.locator('pre').count()).toBeLessThan(20)
+        const distant = cards.nth(70)
+        await expect(distant).toContainText('Markdown 70')
+        await expect(distant.locator('pre')).toHaveCount(0)
+        await distant.scrollIntoViewIfNeeded()
+        await expect(distant.locator('pre .copy-btn')).toHaveCount(1)
+        await expect(cards.first().locator('pre .copy-btn')).toHaveCount(1)
+    })
+})
