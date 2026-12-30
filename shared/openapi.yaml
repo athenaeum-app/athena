@@ -337,6 +337,14 @@ components:
           type: string
           format: date-time
 
+    MomentTagChange:
+      type: object
+      required: [moment_id, tag_id, added]
+      properties:
+        moment_id: { type: string }
+        tag_id: { type: string }
+        added: { type: boolean }
+
     CreateTagRequest:
       type: object
       required: [name, color]
@@ -1255,6 +1263,40 @@ paths:
         '500':
           $ref: '#/components/responses/InternalServerError'
 
+  /moments/selection:
+    get:
+      summary: Select all matching Moments across pages, without their bodies
+      security:
+        - cookieAuth: []
+      parameters:
+        - { name: archive, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - { name: tags, in: query, description: Comma-separated Tag IDs required together, schema: { type: string } }
+        - { name: from, in: query, schema: { type: string, format: date-time } }
+        - { name: to, in: query, schema: { type: string, format: date-time } }
+        - { name: media, in: query, schema: { type: integer, enum: [1] } }
+        - { name: link, in: query, schema: { type: integer, enum: [1] } }
+      responses:
+        '200':
+          description: Matching Moments in newest-first order
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [id, title]
+                  properties:
+                    id: { type: string }
+                    title: { type: string }
+                    author_id: { type: string }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
   /moments/{id}:
     get:
       summary: Get a moment
@@ -1352,6 +1394,66 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
   # --- Tags ---
+
+  /moment-tags:
+    post:
+      summary: Add or remove Tags across Moments
+      description: |
+        The caller must be able to edit every selected Moment. The operation
+        is atomic and accepts up to 20000 Moment and Tag pairs. Pass the
+        returned changes as undo to reverse only the affected pairs.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  required: [moment_ids, tag_ids]
+                  properties:
+                    moment_ids:
+                      type: array
+                      minItems: 1
+                      items: { type: string }
+                    tag_ids:
+                      type: array
+                      minItems: 1
+                      items: { type: string }
+                    remove: { type: boolean, default: false }
+                - type: object
+                  required: [undo]
+                  properties:
+                    undo:
+                      type: array
+                      minItems: 1
+                      maxItems: 20000
+                      items:
+                        $ref: '#/components/schemas/MomentTagChange'
+      responses:
+        '200':
+          description: Changed associations only.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes]
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MomentTagChange'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
 
   /tags:
     get:

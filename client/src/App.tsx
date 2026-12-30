@@ -66,8 +66,8 @@ export const App: Component = () => {
     // (bits 2-5), so the gate depends on who wrote it rather than being a flat
     // capability. A moment with no author_id (legacy v1 rows) can't establish
     // ownership, so only the "any" bits reach it.
-    const ownsMoment = (m: Moment) => !!m.author_id && m.author_id === auth.user()?.id
-    const canEditMoment = (m: Moment) => hasPermission(perms(), 3) || (hasPermission(perms(), 2) && ownsMoment(m))
+    const ownsMoment = (m: Pick<Moment, 'author_id'>) => !!m.author_id && m.author_id === auth.user()?.id
+    const canEditMoment = (m: Pick<Moment, 'author_id'>) => hasPermission(perms(), 3) || (hasPermission(perms(), 2) && ownsMoment(m))
     const canDeleteMoment = (m: Moment) => hasPermission(perms(), 5) || (hasPermission(perms(), 4) && ownsMoment(m))
 
     // Archives + tags are the first surfaces on solid-query (Task 0.1): simple
@@ -418,6 +418,10 @@ export const App: Component = () => {
                     // content. A newly created moment is never pinned, which
                     // makes this a no-op for MOMENT_CREATED.
                     setPinnedMoments((prev) => prev.map((m) => (m.id === moment.id ? moment : m)))
+                } else if (event.type === 'MOMENT_TAGS_CHANGED') {
+                    loadMoments(true)
+                    loadPinned()
+                    refetchTags()
                 } else if (event.type === 'MOMENT_PINNED') {
                     const moment = JSON.parse(event.payload!) as Moment
                     setMoments((prev) => prev.map((m) => (m.id === moment.id ? moment : m)))
@@ -794,6 +798,12 @@ export const App: Component = () => {
     const feedInner = (mobile = false) => (
         <Feed
             moments={filteredMoments()}
+            selectionFilters={facetParams()}
+            onTagsChanged={() => {
+                loadMoments(true)
+                loadPinned()
+                refetchTags()
+            }}
             pinnedMoments={filteredPinned()}
             tags={tags() || []}
             archives={archives() || []}

@@ -1,6 +1,8 @@
 import { For, Show, createMemo, createSignal, onMount, onCleanup, type Component, type JSX } from 'solid-js'
 import { Portal } from 'solid-js/web'
-import type { Moment, Tag, Archive } from '../api'
+import type { Moment, Tag, Archive, MomentFilters, SelectedMoment } from '../api'
+import { canSendToCanvas } from '../canvasActions'
+import { createMomentSelection } from './MomentSelection'
 import { Line } from './Line'
 import { MomentBody, stripEmbedTokens } from './MomentBody'
 import { MarkdownText } from './MarkdownText'
@@ -78,7 +80,9 @@ interface FeedProps {
     // own/any variants, so whether a given moment is actionable depends on who
     // wrote it. Showing an action the server will refuse is worse than not
     // offering it, so every edit/delete affordance below is behind these.
-    canEditMoment: (m: Moment) => boolean
+    canEditMoment: (m: SelectedMoment) => boolean
+    selectionFilters?: MomentFilters
+    onTagsChanged?: () => void
     canDeleteMoment: (m: Moment) => boolean
     onSearch: (q: string) => void
     onCreateMoment: () => void
@@ -238,6 +242,7 @@ export const Feed: Component<FeedProps> = (props) => {
     // just lead the single sequence (skipped while searching, same as the
     // desktop pinned section, so search results aren't reordered by it).
     const mobileMoments = () => (props.searchQuery ? props.moments : [...props.pinnedMoments, ...props.moments])
+    const selection = createMomentSelection(props, mobileMoments)
 
     // Resolve a moment's archive name for the card label.
     const archiveName = (m: Moment): string | undefined => props.archives.find((a) => a.id === m.archive_id)?.name
@@ -263,8 +268,9 @@ export const Feed: Component<FeedProps> = (props) => {
             // happens to contain: with reference previews on, a card holds the
             // titles of the moments it references too.
             data-moment-id={p.moment.id}
+            {...selection.dropHandlers(p.moment)}
             class="group hover:bg-element-accent border-element-accent flex w-full flex-col gap-2 rounded border p-4 transition-all duration-300"
-            classList={{ 'border-highlight bg-element-accent/40': !!p.pinned }}
+            classList={{ 'border-highlight bg-element-accent/40': !!p.pinned, 'ring-2 ring-highlight-strongest': selection.highlighted(p.moment.id) }}
         >
             <div class="flex flex-col flex-wrap gap-2">
                 <div class="flex justify-between">
@@ -292,6 +298,11 @@ export const Feed: Component<FeedProps> = (props) => {
                         </div>
                     </div>
                     <div class="flex items-start gap-2">
+                        <Show when={canSendToCanvas()}>
+                            <button type="button" title="Add to Canvas" aria-label="Add to Canvas"
+                                class="material-symbols-outlined text-icon hover:text-highlight-strongest text-lg cursor-pointer"
+                                onClick={() => selection.send([p.moment])}>dashboard</button>
+                        </Show>
                         <Show when={props.canPin}>
                             <i
                                 class="material-symbols-outlined text-icon hover:text-highlight-strongest text-lg transition-colors hover:cursor-pointer"
@@ -384,17 +395,33 @@ export const Feed: Component<FeedProps> = (props) => {
     const MomentGridCard: Component<{ moment: Moment }> = (p) => (
         <button
             type="button"
+            data-moment-id={p.moment.id}
+            aria-pressed={selection.active() ? selection.selected().has(p.moment.id) : undefined}
+            {...selection.dropHandlers(p.moment)}
             // Editing is the grid card's primary action, but a reader who
             // cannot edit this moment gets the reader instead of a form the
             // server would reject on save.
-            onClick={() => (props.canEditMoment(p.moment) ? props.onEditMoment(p.moment) : props.onOpenMoment?.(p.moment.id))}
-            class="group hover:bg-element-accent border-element-accent flex h-full flex-col gap-2 rounded border p-3 text-left transition-all"
-            classList={{ 'border-highlight bg-element-accent/40': p.moment.pinned }}
+            onClick={event => {
+                if (selection.active()) selection.toggle(p.moment, event.shiftKey)
+                else if (props.canEditMoment(p.moment)) props.onEditMoment(p.moment)
+                else props.onOpenMoment?.(p.moment.id)
+            }}
+            class="group hover:bg-element-accent border-element-accent flex w-full flex-col gap-2 rounded border p-3 text-left transition-all cursor-pointer"
+            classList={{
+                'border-highlight bg-element-accent/40': p.moment.pinned || selection.selected().has(p.moment.id),
+                'ring-2 ring-highlight-strongest': selection.highlighted(p.moment.id),
+                'select-none': selection.active(),
+            }}
         >
             {/* w-full: Chromium 130 (Electron 33) does not stretch a column-flex
                 <button>'s children, so truncate/line-clamp have nothing finite to
                 clip against unless the width is explicit. */}
             <div class="flex w-full min-w-0 items-center justify-between gap-2">
+                <Show when={selection.active()}>
+                    <span class="material-symbols-outlined text-highlight-strongest" aria-hidden="true">
+                        {selection.selected().has(p.moment.id) ? 'check_box' : 'check_box_outline_blank'}
+                    </span>
+                </Show>
                 <Show when={archiveName(p.moment)} fallback={<span />}>
                     <span class="text-highlight-strong min-w-0 truncate text-[10px] font-bold uppercase tracking-widest">{archiveName(p.moment)}</span>
                 </Show>
@@ -412,7 +439,7 @@ export const Feed: Component<FeedProps> = (props) => {
                             if (!tag) return null
                             return (
                                 <span
-                                    {...tagFilterAttrs(tag.id)}
+                                    {...(selection.active() ? {} : tagFilterAttrs(tag.id))}
                                     class="rounded-lg px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide"
                                     classList={{ 'hover:cursor-pointer hover:opacity-80': tagFilterable() }}
                                     style={{ 'background-color': tag.color, color: contrastingTextColor(tag.color) }}
@@ -487,6 +514,8 @@ export const Feed: Component<FeedProps> = (props) => {
     // for a quick path that doesn't require opening the reader first.
     const momentActions = (m: Moment) => {
         const actions = []
+        actions.push({ label: 'Select', icon: 'check_box', onSelect: () => selection.start(m) })
+        if (canSendToCanvas()) actions.push({ label: 'Add to Canvas', icon: 'dashboard', onSelect: () => selection.send([m]) })
         if (props.canPin) actions.push({ label: m.pinned ? 'Unpin' : 'Pin', icon: 'push_pin', onSelect: () => props.onTogglePin(m, !m.pinned) })
         if (props.canEditMoment(m)) actions.push({ label: 'Edit', icon: 'edit', onSelect: () => props.onEditMoment(m) })
         actions.push({ label: 'Open reader', icon: 'open_in_full', onSelect: () => props.onOpenMoment?.(m.id) })
@@ -533,6 +562,13 @@ export const Feed: Component<FeedProps> = (props) => {
                     <span class={`${!isSearching() ? 'w-full opacity-100' : 'w-0 opacity-0'} text-main text-center font-bold transition-opacity duration-300`}>
                         {props.searchQuery ? `Results for: ${props.searchQuery}` : ''}
                     </span>
+
+                    <button type="button" aria-label="Select Moments" title="Select Moments" aria-pressed={selection.active()}
+                        class="flex items-center shrink-0 gap-1 text-xs font-semibold text-icon hover:text-highlight-strongest cursor-pointer"
+                        classList={{ 'text-highlight-strongest': selection.active() }}
+                        onClick={() => selection.active() ? selection.cancel() : selection.start()}>
+                        <span class="material-symbols-outlined text-xl">checklist</span> Select
+                    </button>
 
                     {/* List / grid toggle, persisted in prefs. Desktop
                         only. Mobile always uses the card swiper below. */}
@@ -635,6 +671,8 @@ export const Feed: Component<FeedProps> = (props) => {
                     </Show>
                 </div>
 
+                <selection.Toolbar />
+
                 {/* Inline creator (SmartEditor, 4.5) or the classic button.
                     Outside the loading gate on purpose: posting reloads the
                     feed, and a composer inside the gate is torn down and
@@ -653,7 +691,7 @@ export const Feed: Component<FeedProps> = (props) => {
                             </button>
                         }
                     >
-                        <div class="w-full">{inlineCreator() as any}</div>
+                        <div class="w-full" hidden={selection.active()}>{inlineCreator() as any}</div>
                     </Show>
                 </Show>
 
@@ -678,6 +716,19 @@ export const Feed: Component<FeedProps> = (props) => {
                         </div>
                     </Show>
 
+                    <Show when={selection.active()}>
+                        <div class="min-h-0 w-full overflow-y-auto p-1" classList={{ 'flex-1': !isDesktop() }}>
+                            <div class="grid gap-3" classList={{ 'sm:grid-cols-2 xl:grid-cols-3': isDesktop() && prefs().feedView === 'grid' }}>
+                                <For each={mobileMoments()}>{moment => <MomentGridCard moment={moment} />}</For>
+                            </div>
+                            <Show when={props.hasMore}>
+                                <button class="text-sub hover:text-main cursor-pointer w-full py-3 text-sm" disabled={props.loadingMore} onClick={props.onLoadMore}>
+                                    {props.loadingMore ? 'Loading...' : 'Load more Moments'}
+                                </button>
+                            </Show>
+                        </div>
+                    </Show>
+                    <Show when={!selection.active()}>
                     {/* Mobile: one continuous swipeable card sequence (pinned
                         first) replaces the list entirely, with no separate
                         pinned section, no list/grid toggle. Desktop keeps
@@ -745,6 +796,7 @@ export const Feed: Component<FeedProps> = (props) => {
                             class="h-px w-full"
                             aria-hidden="true"
                         />
+                    </Show>
                     </Show>
                 </Show>
             </div>

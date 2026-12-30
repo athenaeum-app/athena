@@ -438,6 +438,24 @@ func (s *Server) handleListTags(w http.ResponseWriter, r *http.Request) {
 // selection already applied, so the answer matches the feed the caller is
 // looking at.
 func (s *Server) handleTagFacets(w http.ResponseWriter, r *http.Request) {
+	counts, err := domain.TagFacets(momentSelectionFilters(r))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to compute tag facets")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"counts": counts})
+}
+
+func (s *Server) handleMomentSelection(w http.ResponseWriter, r *http.Request) {
+	moments, err := domain.SelectMoments(momentSelectionFilters(r))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to select moments")
+		return
+	}
+	writeJSON(w, http.StatusOK, moments)
+}
+
+func momentSelectionFilters(r *http.Request) (*string, string, []string, *domain.MomentFilter) {
 	archiveID := r.URL.Query().Get("archive")
 	var archiveIDPtr *string
 	if archiveID != "" {
@@ -453,12 +471,7 @@ func (s *Server) handleTagFacets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	counts, err := domain.TagFacets(archiveIDPtr, r.URL.Query().Get("q"), selected, parseMomentFilter(r))
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to compute tag facets")
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"counts": counts})
+	return archiveIDPtr, r.URL.Query().Get("q"), selected, parseMomentFilter(r)
 }
 
 // handleTagGraph answers "which tags go together", over the whole library. It

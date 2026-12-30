@@ -209,6 +209,29 @@ func DeleteTag(id string) error {
 // surviving moment by definition), which is what lets the caller keep showing
 // them so they can be deselected.
 func TagFacets(archiveID *string, search string, selectedTagIDs []string, filter *MomentFilter) (map[string]int, error) {
+	base, args := matchingMomentIDs(archiveID, search, selectedTagIDs, filter)
+	rows, err := db.DB.Query(
+		`SELECT mt.tag_id, COUNT(*) FROM moment_tags mt WHERE mt.moment_id IN (`+base+`) GROUP BY mt.tag_id`,
+		args...,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("tag facets: %w", err)
+	}
+	defer rows.Close()
+
+	counts := map[string]int{}
+	for rows.Next() {
+		var id string
+		var n int
+		if err := rows.Scan(&id, &n); err != nil {
+			return nil, fmt.Errorf("scan tag facet: %w", err)
+		}
+		counts[id] = n
+	}
+	return counts, rows.Err()
+}
+
+func matchingMomentIDs(archiveID *string, search string, selectedTagIDs []string, filter *MomentFilter) (string, []any) {
 	// The two moment sources differ only in their FROM clause; both alias the
 	// moments table to `moment` so one filter prefix serves both.
 	var base string
@@ -246,25 +269,7 @@ func TagFacets(archiveID *string, search string, selectedTagIDs []string, filter
 		args = append(args, len(selectedTagIDs))
 	}
 
-	rows, err := db.DB.Query(
-		`SELECT mt.tag_id, COUNT(*) FROM moment_tags mt WHERE mt.moment_id IN (`+base+`) GROUP BY mt.tag_id`,
-		args...,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("tag facets: %w", err)
-	}
-	defer rows.Close()
-
-	counts := map[string]int{}
-	for rows.Next() {
-		var id string
-		var n int
-		if err := rows.Scan(&id, &n); err != nil {
-			return nil, fmt.Errorf("scan tag facet: %w", err)
-		}
-		counts[id] = n
-	}
-	return counts, rows.Err()
+	return base, args
 }
 
 // TagGraph is how often each tag is used and how often each pair of tags lands

@@ -45,6 +45,21 @@ export async function request<T>(
     return res.json()
 }
 
+export type SelectedMoment = Pick<Moment, 'id' | 'title' | 'author_id'>
+export type MomentFilters = { archive?: string; q?: string; tags?: string[]; from?: string; to?: string; media?: boolean; link?: boolean }
+
+function momentFilterQuery(params: MomentFilters): string {
+    const searchParams = new URLSearchParams()
+    if (params.archive) searchParams.set('archive', params.archive)
+    if (params.q) searchParams.set('q', params.q)
+    if (params.tags?.length) searchParams.set('tags', params.tags.join(','))
+    if (params.from) searchParams.set('from', params.from)
+    if (params.to) searchParams.set('to', params.to)
+    if (params.media) searchParams.set('media', '1')
+    if (params.link) searchParams.set('link', '1')
+    return searchParams.size ? '?' + searchParams.toString() : ''
+}
+
 export const api = {
     // Setup status (public)
     getSetup: () =>
@@ -152,25 +167,22 @@ export const api = {
 
     // Tags
     listTags: () => request<Tag[]>('/api/v1/tags'),
+    applyMomentTags: (moment_ids: string[], tag_ids: string[], remove: boolean) =>
+        request<{ changes: MomentTagChange[] }>('/api/v1/moment-tags', {
+            method: 'POST',
+            body: JSON.stringify({ moment_ids, tag_ids, remove }),
+        }),
+    undoMomentTags: (undo: MomentTagChange[]) =>
+        request<{ changes: MomentTagChange[] }>('/api/v1/moment-tags', { method: 'POST', body: JSON.stringify({ undo }) }),
 
     // Which tags still lead somewhere under the current filter. Tag filtering
     // is AND, so a tag absent from this map would empty the feed if selected;
     // the filter surfaces hide those rather than offer a dead end. Takes the
     // same parameters as listMoments, plus the tags already selected.
-    getTagFacets: (
-        params: { archive?: string; q?: string; tags?: string[]; from?: string; to?: string; media?: boolean; link?: boolean } = {},
-    ) => {
-        const searchParams = new URLSearchParams()
-        if (params.archive) searchParams.set('archive', params.archive)
-        if (params.q) searchParams.set('q', params.q)
-        if (params.tags?.length) searchParams.set('tags', params.tags.join(','))
-        if (params.from) searchParams.set('from', params.from)
-        if (params.to) searchParams.set('to', params.to)
-        if (params.media) searchParams.set('media', '1')
-        if (params.link) searchParams.set('link', '1')
-        const queryString = searchParams.toString()
-        return request<{ counts: Record<string, number> }>(`/api/v1/tags/facets${queryString ? '?' + queryString : ''}`)
-    },
+    getTagFacets: (params: MomentFilters = {}) =>
+        request<{ counts: Record<string, number> }>(`/api/v1/tags/facets${momentFilterQuery(params)}`),
+    selectMoments: (params: MomentFilters = {}) =>
+        request<SelectedMoment[]>(`/api/v1/moments/selection${momentFilterQuery(params)}`),
     // How often each tag is used and how often each pair shares a moment,
     // across the whole library. Deliberately unfiltered: the composer ranks
     // its suggestions from this, and that order must not move with whatever
@@ -759,6 +771,12 @@ export interface Backup {
     name: string
     size_bytes: number
     created_at: string
+}
+
+export interface MomentTagChange {
+    moment_id: string
+    tag_id: string
+    added: boolean
 }
 
 export interface Tag {

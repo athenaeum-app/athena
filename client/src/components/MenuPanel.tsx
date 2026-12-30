@@ -247,6 +247,8 @@ export const MenuPanel: Component<MenuPanelProps> = (props) => {
                             <button
                                 type="button"
                                 onClick={() => props.onToggleTag(t.id)}
+                                draggable={true}
+                                onDragStart={(event) => event.dataTransfer?.setData('application/x-athena-tag', t.id)}
                                 class="rounded-lg px-2 py-1 text-xs font-black tracking-wide uppercase transition-all hover:cursor-pointer"
                                 classList={{ 'ring-2 ring-highlight-strongest': selected() }}
                                 style={selected() ? { 'background-color': t.color, color: '#fff' } : { 'background-color': 'var(--color-element-accent)' }}

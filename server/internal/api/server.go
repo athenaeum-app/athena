@@ -148,7 +148,9 @@ func (s *Server) routes() {
 	s.mux.Handle("PATCH /api/v1/moments/{id}/pin", auth.RequirePermission(permissions.PinMoment)(http.HandlerFunc(s.handlePinMoment)))
 
 	// Tags
+	s.mux.Handle("POST /api/v1/moment-tags", auth.RequireAuth(http.HandlerFunc(s.handleMomentTags)))
 	s.mux.Handle("GET /api/v1/tags", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleListTags)))
+	s.mux.Handle("GET /api/v1/moments/selection", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleMomentSelection)))
 	s.mux.Handle("GET /api/v1/tags/facets", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleTagFacets)))
 	s.mux.Handle("GET /api/v1/tags/graph", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleTagGraph)))
 	s.mux.Handle("POST /api/v1/tags", auth.RequirePermission(permissions.ManageTags)(http.HandlerFunc(s.handleCreateTag)))
