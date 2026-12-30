@@ -27,10 +27,12 @@ type MomentCursor struct {
 // path ("has media") or any http(s) URL ("has link"). This mirrors what v1
 // effectively did; it is fuzzy and unindexed but needs no migration.
 type MomentFilter struct {
-	From     *time.Time
-	To       *time.Time
-	HasMedia bool
-	HasLink  bool
+	TagIDs      []string
+	RecentFirst bool
+	From        *time.Time
+	To          *time.Time
+	HasMedia    bool
+	HasLink     bool
 }
 
 // appendMomentFilter appends the MomentFilter's WHERE clauses to an existing
@@ -56,7 +58,7 @@ func appendMomentFilter(q string, args []any, filter *MomentFilter, prefix strin
 	if filter.HasLink {
 		q += ` AND ` + prefix + `content LIKE '%http%'`
 	}
-	return q, args
+	return appendTagFilter(q, args, filter.TagIDs, prefix)
 }
 
 // CreateMoment inserts a new moment, sets its timestamp to now, and links
@@ -221,7 +223,13 @@ func SearchMoments(query string, archiveID *string, cursor *MomentCursor, limit 
 		selectSQL += ` AND (moment.timestamp < ? OR (moment.timestamp = ? AND moment.id < ?))`
 		args = append(args, cursor.Timestamp, cursor.Timestamp, cursor.ID)
 	}
-	selectSQL += ` ORDER BY rank LIMIT ?`
+	// The Feed cursor is (timestamp, id). Relevance order can jump past
+	// unseen matches there, but remains useful in the single-page picker.
+	if filter != nil && filter.RecentFirst {
+		selectSQL += ` ORDER BY moment.timestamp DESC, moment.id DESC LIMIT ?`
+	} else {
+		selectSQL += ` ORDER BY rank LIMIT ?`
+	}
 	args = append(args, limit)
 
 	rows, err := db.DB.Query(selectSQL, args...)

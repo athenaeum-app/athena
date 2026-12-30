@@ -253,12 +253,15 @@ func matchingMomentIDs(archiveID *string, search string, selectedTagIDs []string
 		args = append(args, *archiveID)
 	}
 	base, args = appendMomentFilter(base, args, filter, "moment.")
+	return appendTagFilter(base, args, selectedTagIDs, "moment.")
+}
 
+func appendTagFilter(base string, args []any, selectedTagIDs []string, prefix string) (string, []any) {
 	// AND over the selected tags: a moment qualifies only if it carries all of
 	// them, which is what HAVING COUNT(DISTINCT ...) = len checks.
 	if len(selectedTagIDs) > 0 {
 		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(selectedTagIDs)), ",")
-		base += ` AND moment.id IN (
+		base += ` AND ` + prefix + `id IN (
 		            SELECT moment_id FROM moment_tags
 		            WHERE tag_id IN (` + placeholders + `)
 		            GROUP BY moment_id

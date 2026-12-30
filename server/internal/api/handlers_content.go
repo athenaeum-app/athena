@@ -248,16 +248,13 @@ func (s *Server) handleDeleteArchive(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListMoments(w http.ResponseWriter, r *http.Request) {
 	limit := parseLimit(r, 50)
-	archiveID := r.URL.Query().Get("archive")
-	search := r.URL.Query().Get("q")
-
-	var archiveIDPtr *string
-	if archiveID != "" {
-		archiveIDPtr = &archiveID
-	}
-
+	archiveIDPtr, search, selected, filter := momentSelectionFilters(r)
 	cursor := parseMomentCursor(r)
-	filter := parseMomentFilter(r)
+	if filter == nil {
+		filter = &domain.MomentFilter{}
+	}
+	filter.TagIDs = selected
+	filter.RecentFirst = r.URL.Query().Get("order") == "recent"
 
 	var moments []models.Moment
 	var err error
@@ -464,9 +461,11 @@ func momentSelectionFilters(r *http.Request) (*string, string, []string, *domain
 
 	var selected []string
 	if raw := r.URL.Query().Get("tags"); raw != "" {
+		seen := make(map[string]bool)
 		for _, id := range strings.Split(raw, ",") {
-			if id = strings.TrimSpace(id); id != "" {
+			if id = strings.TrimSpace(id); id != "" && !seen[id] {
 				selected = append(selected, id)
+				seen[id] = true
 			}
 		}
 	}

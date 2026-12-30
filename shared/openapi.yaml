@@ -1188,6 +1188,14 @@ paths:
           schema:
             type: string
           description: Filter moments to a single archive ID.
+        - name: tags
+          in: query
+          schema: { type: string }
+          description: Comma-separated Tag IDs required together before pagination.
+        - name: order
+          in: query
+          schema: { type: string, enum: [recent] }
+          description: Use recent for cursor pagination of search results. Otherwise search uses relevance.
         - name: limit
           in: query
           required: false

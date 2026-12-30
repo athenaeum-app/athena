@@ -115,30 +115,18 @@ export const api = {
 
     // Moments
     listMoments: (
-        params: {
-            archive?: string
+        params: MomentFilters & {
             limit?: number
             cursor_ts?: string
             cursor_id?: string
-            q?: string
-            // v2.2 feed filters (date range + media/source). `from`/`to` are
-            // RFC3339; `media`/`link` are content heuristics (server-side).
-            from?: string
-            to?: string
-            media?: boolean
-            link?: boolean
+            order?: 'recent'
         } = {},
     ) => {
-        const searchParams = new URLSearchParams()
-        if (params.archive) searchParams.set('archive', params.archive)
+        const searchParams = new URLSearchParams(momentFilterQuery(params))
+        if (params.order) searchParams.set('order', params.order)
         if (params.limit) searchParams.set('limit', String(params.limit))
         if (params.cursor_ts) searchParams.set('cursor_ts', params.cursor_ts)
         if (params.cursor_id) searchParams.set('cursor_id', params.cursor_id)
-        if (params.q) searchParams.set('q', params.q)
-        if (params.from) searchParams.set('from', params.from)
-        if (params.to) searchParams.set('to', params.to)
-        if (params.media) searchParams.set('media', '1')
-        if (params.link) searchParams.set('link', '1')
         const queryString = searchParams.toString()
         return request<Moment[]>(`/api/v1/moments${queryString ? '?' + queryString : ''}`)
     },

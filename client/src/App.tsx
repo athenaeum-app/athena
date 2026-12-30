@@ -91,8 +91,15 @@ export const App: Component = () => {
 
     const [selectedArchive, setSelectedArchive] = createSignal<string | null>(null)
     const [selectedTagIds, setSelectedTagIds] = createSignal<string[]>([])
-    const toggleTag = (id: string) =>
+    const toggleTag = (id: string) => {
         setSelectedTagIds((prev) => (prev.includes(id) ? prev.filter((t) => t !== id) : [...prev, id]))
+        loadMoments(true)
+    }
+    const clearTagSelection = () => {
+        if (!selectedTagIds().length) return
+        setSelectedTagIds([])
+        loadMoments(true)
+    }
     const [searchQuery, setSearchQuery] = createSignal('')
     // Server-side feed filters (v2.2): date range + media/source heuristics.
     const [feedFilters, setFeedFilters] = createSignal<FeedFilters>({ ...EMPTY_FEED_FILTERS })
@@ -336,17 +343,10 @@ export const App: Component = () => {
         const gen = reset ? ++loadGeneration : loadGeneration
         try {
             const params: Parameters<typeof api.listMoments>[0] = {
+                ...facetParams(),
                 limit: MOMENTS_PAGE_SIZE,
-                q: searchQuery() || undefined,
+                order: 'recent',
             }
-            if (selectedArchive()) params.archive = selectedArchive()!
-            // Translate the date-picker values (local YYYY-MM-DD) into RFC3339
-            // day bounds: `from` = start of that day, `to` = end of that day.
-            const filters = feedFilters()
-            if (filters.from) params.from = new Date(`${filters.from}T00:00:00`).toISOString()
-            if (filters.to) params.to = new Date(`${filters.to}T23:59:59.999`).toISOString()
-            if (filters.media) params.media = true
-            if (filters.link) params.link = true
             if (!reset && cursor()) {
                 params.cursor_ts = cursor()!.ts
                 params.cursor_id = cursor()!.id
@@ -725,7 +725,7 @@ export const App: Component = () => {
         if (!ok) return
         try {
             await api.deleteTag(tag.id)
-            setSelectedTagIds((prev) => prev.filter((id) => id !== tag.id))
+            if (selectedTagIds().includes(tag.id)) toggleTag(tag.id)
             // Drop the tag id from loaded moments so tag filtering stays
             // consistent without waiting for a refetch. The server
             // cascades moment_tags rows; the card pill already resolves against
@@ -956,7 +956,7 @@ export const App: Component = () => {
                     availableTagIds={availableTagIds()}
                     selectedTagIds={selectedTagIds()}
                     onToggleTag={toggleTag}
-                    onClearTags={() => setSelectedTagIds([])}
+                    onClearTags={clearTagSelection}
                     onDeleteTag={handleDeleteTag}
                     canManageTags={canManageTags()}
                     filters={feedFilters()}
@@ -1088,7 +1088,7 @@ export const App: Component = () => {
                     availableTagIds={availableTagIds()}
                     selectedTagIds={selectedTagIds()}
                     onToggleTag={toggleTag}
-                    onClear={() => setSelectedTagIds([])}
+                    onClear={clearTagSelection}
                     onDeleteTag={handleDeleteTag}
                     canManage={canManageTags()}
                 />
