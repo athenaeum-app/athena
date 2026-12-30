@@ -566,7 +566,13 @@ export const Feed: Component<FeedProps> = (props) => {
                     <button type="button" aria-label="Select Moments" title="Select Moments" aria-pressed={selection.active()}
                         class="flex items-center shrink-0 gap-1 text-xs font-semibold text-icon hover:text-highlight-strongest cursor-pointer"
                         classList={{ 'text-highlight-strongest': selection.active() }}
-                        onClick={() => selection.active() ? selection.cancel() : selection.start()}>
+                        // Collapsing search on pointer-down moves this button before the click lands.
+                        onMouseDown={event => { if (isSearching()) event.preventDefault() }}
+                        onClick={() => {
+                            searchBarRef?.blur()
+                            if (selection.active()) selection.cancel()
+                            else selection.start()
+                        }}>
                         <span class="material-symbols-outlined text-xl">checklist</span> Select
                     </button>
 

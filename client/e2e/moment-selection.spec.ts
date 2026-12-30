@@ -29,6 +29,32 @@ async function seed(page: Page, suffix: string) {
     return { ids, tagName, memberships }
 }
 
+test.describe('Dragging Tags in the Feed', () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+
+    test('drop onto a selection and gather all search results in a new Canvas', async ({ page }) => {
+        const { ids, tagName, memberships } = await seed(page, 'drop')
+        const card = (index: number) => page.locator(`[data-moment-id="${ids[index]}"]`).first()
+        await page.getByTitle('Switch to grid view').click()
+        await page.getByRole('button', { name: 'Select Moments' }).click()
+        await card(1).click()
+        await card(2).click()
+        const tag = page.getByTestId('tag-bar').locator('button[draggable=true]').filter({ hasText: tagName })
+        await tag.dragTo(card(1))
+        await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeVisible()
+        expect(await memberships()).toEqual([true, true, true])
+        await page.getByRole('button', { name: 'Search Moments' }).click()
+        await page.getByPlaceholder('Search Moments').fill('Gatherdrop')
+        await page.getByRole('button', { name: 'Select Moments', exact: true }).click()
+        await expect(page.getByText('Results for: Gatherdrop')).toBeVisible()
+        await page.getByRole('button', { name: 'Select all results' }).click()
+        await expect(page.getByText('3 selected', { exact: true })).toBeVisible()
+        await page.getByRole('button', { name: 'Add to Canvas', exact: true }).click()
+        await page.getByRole('button', { name: 'New Canvas', exact: true }).click()
+        await expect(page.getByTestId('canvas-surface').locator('[data-node-kind="moment-ref"]')).toHaveCount(3)
+    })
+})
+
 for (const mobile of [false, true]) {
     const suffix = mobile ? 'phone' : 'desktop'
     test.describe('Selecting Moments on ' + suffix, () => {
