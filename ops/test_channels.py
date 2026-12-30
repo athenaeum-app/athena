@@ -48,6 +48,27 @@ class ChannelTests(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             self.write("INSERT INTO moments VALUES ('recent')")
 
+    def test_preview_must_have_something_new_before_stopping_stable(self):
+        self.host.save(active=dict(self.stable, version="v2.40.0", source="app", revision="current"))
+        for preview in [
+            dict(self.preview, version="v2.39.1-exp.1.2"),
+            dict(self.preview, version="v2.40.0-exp.1.2", source="app"),
+            dict(self.preview, version="v2.40.0-exp.1.2", revision="current"),
+            dict(self.preview, version="2.40.0"),
+        ]:
+            self.host.image.return_value = preview
+            self.host.refresh_preview()
+            self.assertFalse(self.host.publish()["experimentalAvailable"])
+            self.host.change({"action": "experimental"})
+            self.host.start.assert_not_called()
+            self.host.ensure_image.assert_not_called()
+            self.assertNotIn(("stop", "athena-server"), [call.args for call in self.host.docker.mock_calls])
+        self.host.image.return_value = dict(self.preview, version="v2.40.0-exp.3.1", source="new")
+        self.host.refresh_preview()
+        self.assertTrue(self.host.publish()["experimentalAvailable"])
+        self.host.change({"action": "experimental"})
+        self.host.start.assert_called_once()
+
     def test_promotion_retains_the_same_library(self):
         self.host.change({"action": "experimental"})
         self.write("INSERT INTO moments VALUES ('work')")

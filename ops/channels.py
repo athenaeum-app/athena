@@ -76,8 +76,24 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat(timespec="microseconds").replace("+00:00", "Z")
 
 
+def distinct_preview(stable, preview):
+    if not preview or preview["format"] != stable["format"]:
+        return False
+    for key in ("id", "revision", "source"):
+        if stable.get(key) and stable[key] == preview.get(key):
+            return False
+    # A preview is stamped with the Stable version it branched from.
+    # After promotion the registry can still point to that older branch.
+    base = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)-exp\..+", preview["version"])
+    current = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", stable["version"])
+    if base and current:
+        return tuple(map(int, base.groups())) >= tuple(map(int, current.groups()))
+    return stable["version"].lstrip("v") != preview["version"].lstrip("v")
+
+
 class Controller:
     def __init__(self, root):
+        self.preview = None
         self.root = root
         self.control = root / "channel-control"
         self.storage = root / ".athena-recovery"
@@ -109,6 +125,8 @@ class Controller:
         if not generation.isdecimal() or channel != declared:
             raise ValueError("Unexpected channel or missing rollback format")
         return dict(channel=channel, id=image["Id"], format=generation,
+                    revision=labels.get("org.opencontainers.image.revision"),
+                    source=labels.get("org.athenaeum.application"),
                     version=labels.get("org.athenaeum.version") or image["Id"][:19])
 
     def container(self):
@@ -154,6 +172,8 @@ class Controller:
                       paused=self.current.get("paused", False), error=self.current.get("error", ""),
                       canRollback=bool(stable and stable["image"]["format"] == active["format"]
                                        and stable["image"]["id"] != active["id"]))
+        if active["channel"] == "stable":
+            status["experimentalAvailable"] = distinct_preview(active, self.preview)
         if stable:
             status.update(stableVersion=stable["image"]["version"], recoveryAt=stable["at"])
         write_json(self.control / "status.json", status)
@@ -203,6 +223,18 @@ class Controller:
         self.save(active=previous, paused=True, error="Update interrupted. Previous software restored.")
         self.journal.unlink()
 
+    def refresh_preview(self):
+        self.preview = None
+        if self.current["active"]["channel"] != "stable":
+            return
+        reference = REPOSITORY + ":" + TAGS["experimental"]
+        try:
+            self.docker("pull", reference)
+            self.preview = self.image(reference, "experimental")
+        except (subprocess.CalledProcessError, ValueError):
+            # Missing previews must never interrupt Stable updates.
+            print("Experimental unavailable. Will check again next hour.", file=sys.stderr, flush=True)
+
     def change(self, request, initial=False):
         action = request["action"]
         previous = self.current["active"]
@@ -213,7 +245,15 @@ class Controller:
             reference = REPOSITORY + ":" + TAGS[action]
             self.docker("pull", reference)
             candidate = self.image(reference, action)
-            if previous == candidate:
+            if action == "experimental" and previous["channel"] == "stable":
+                self.preview = candidate
+                if previous["format"] != candidate["format"]:
+                    raise ValueError("Incompatible rollback format")
+                if not distinct_preview(previous, candidate):
+                    return
+            if previous["id"] == candidate["id"]:
+                if previous != candidate:
+                    self.save(active=candidate)
                 if self.current.get("paused") or self.current.get("error"):
                     self.save(paused=False, error="")
                 return
@@ -273,6 +313,7 @@ class Controller:
     def run(self):
         if self.journal.exists():
             self.undo_interruption()
+        next_preview = 0
         next_check = 0
         request = self.control / "request.json"
         while True:
@@ -294,6 +335,11 @@ class Controller:
                         raise
                     self.save(paused=True, error="Channel change failed. Check the host controller log.")
                 next_check = time.monotonic() + 3600
+                next_preview = 0
+            if time.monotonic() >= next_preview:
+                self.publish()
+                self.refresh_preview()
+                next_preview = time.monotonic() + 3600
             self.publish()
             time.sleep(5)
 

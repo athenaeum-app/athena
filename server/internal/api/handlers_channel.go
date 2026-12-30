@@ -17,14 +17,15 @@ import (
 )
 
 type channelStatus struct {
-	Channel       string `json:"channel"`
-	Version       string `json:"version,omitempty"`
-	StableVersion string `json:"stableVersion,omitempty"`
-	RecoveryAt    string `json:"recoveryAt,omitempty"`
-	CanRollback   bool   `json:"canRollback,omitempty"`
-	Busy          bool   `json:"busy,omitempty"`
-	Paused        bool   `json:"paused,omitempty"`
-	Error         string `json:"error,omitempty"`
+	Channel               string `json:"channel"`
+	Version               string `json:"version,omitempty"`
+	StableVersion         string `json:"stableVersion,omitempty"`
+	RecoveryAt            string `json:"recoveryAt,omitempty"`
+	CanRollback           bool   `json:"canRollback,omitempty"`
+	ExperimentalAvailable *bool  `json:"experimentalAvailable,omitempty"`
+	Busy                  bool   `json:"busy,omitempty"`
+	Paused                bool   `json:"paused,omitempty"`
+	Error                 string `json:"error,omitempty"`
 }
 
 type channelRequest struct {
@@ -139,6 +140,11 @@ func (s *Server) handleReleaseChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	switch request.Action {
 	case "experimental", "stable":
+		if request.Action == "experimental" && status.Channel == "stable" &&
+			(status.ExperimentalAvailable == nil || !*status.ExperimentalAvailable) {
+			writeError(w, http.StatusConflict, "no new Experimental build available")
+			return
+		}
 		if request.Action == status.Channel && !status.Paused {
 			writeError(w, http.StatusConflict, "channel already active")
 			return

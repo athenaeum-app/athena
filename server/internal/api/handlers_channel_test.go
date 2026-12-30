@@ -21,7 +21,15 @@ func TestReleaseChannel(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ATHENA_CHANNEL_DIR", dir)
 	statusPath := filepath.Join(dir, "status.json")
-	if err := os.WriteFile(statusPath, []byte(`{"channel":"stable","version":"v2","recoveryAt":"2026-12-08T14:30:01Z"}`), 0600); err != nil {
+	for _, statusJSON := range []string{`{"channel":"stable"}`, `{"channel":"stable","experimentalAvailable":false}`} {
+		if err := os.WriteFile(statusPath, []byte(statusJSON), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if status, _ := env.do(t, "POST", path, change); status != http.StatusConflict {
+			t.Fatalf("unavailable preview accepted: %d", status)
+		}
+	}
+	if err := os.WriteFile(statusPath, []byte(`{"channel":"stable","experimentalAvailable":true,"version":"v2","recoveryAt":"2026-12-08T14:30:01Z"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if status, info := member.do(t, "GET", path, nil); status != http.StatusOK || info["channel"] != "stable" || len(info) != 1 {

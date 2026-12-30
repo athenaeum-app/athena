@@ -33,9 +33,10 @@ export const ChannelSettings: Component = () => {
     const status = useChannel(true)
     const [pending, setPending] = createSignal(false)
     const busy = () => pending() || status.data?.busy || status.isError
+    const unavailable = () => status.data?.channel === 'stable' && !status.data.experimentalAvailable
     const change = async (action: ReleaseAction) => {
         const current = status.data
-        if (!current?.online || busy()) return
+        if (!current?.online || busy() || (action === 'experimental' && unavailable())) return
         const recoveryAt = action === 'recover' ? current.recoveryAt : undefined
         const channel = action === 'experimental' ? 'Experimental' : 'Stable'
         const title = action === 'recover' ? 'Restore the entire library?'
@@ -94,9 +95,16 @@ export const ChannelSettings: Component = () => {
                                     <button disabled={busy()} class={button} onClick={() => change('stable')}>Use Stable</button>
                                 </Show>
                                 <Show when={current().channel === 'stable' || current().paused}>
-                                    <button disabled={busy()} class={button} onClick={() => change('experimental')}>Use Experimental</button>
+                                    <button disabled={busy() || unavailable()} class={button} onClick={() => change('experimental')}>
+                                        {unavailable() ? 'Experimental unavailable' : 'Use Experimental'}
+                                    </button>
                                 </Show>
                             </div>
+                            <Show when={unavailable()}>
+                                <p class="text-sub text-sm">{current().experimentalAvailable === undefined
+                                    ? 'Update the host release manager to check for Experimental builds.'
+                                    : 'No newer Experimental build is available. This option will return when there is something new to try.'}</p>
+                            </Show>
                             <Show when={current().stableVersion || current().recoveryAt}>
                                 <div class="bg-element rounded-md p-3">
                                     <h4 class="text-sm font-bold">Recovery</h4>

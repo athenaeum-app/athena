@@ -2064,6 +2064,7 @@ paths:
                   stableVersion: { type: string }
                   recoveryAt: { type: string, format: date-time }
                   canRollback: { type: boolean }
+                  experimentalAvailable: { type: boolean, description: A distinct compatible preview is available for this Stable server. }
                   error: { type: string }
         '401':
           $ref: '#/components/responses/Unauthorized'

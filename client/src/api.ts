@@ -864,6 +864,7 @@ export interface ReleaseStatus {
     stableVersion?: string
     recoveryAt?: string
     canRollback?: boolean
+    experimentalAvailable?: boolean
     error?: string
 }
 

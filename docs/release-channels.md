@@ -45,6 +45,13 @@ Restoring that older Stable image also returns to host-only control.
 
 ## Switch or roll back
 
+When upgrading a controller installed before 2.40.0, update the host copy
+of `ops/channels.py` and restart its service. Stable checks the Experimental
+image on startup and hourly. The switch stays unavailable if the preview
+is missing, incompatible, based on an older release, or built from the
+same application. A new preview re-enables it. The host checks again
+before stopping Stable. Rollback and full recovery remain separate.
+
 In Settings under Server, choose a channel. Server and backup management
 permissions are both required. Switching restarts Athena for everyone. Each
 deployment verifies the image channel and rollback format, pins the image by

@@ -127,6 +127,13 @@ jobs:
       - name: Check independent recovery
         run: python3 -m unittest discover -s ops -p 'test_*.py'
 
+      # Channel stamps, release notes and test-only changes should never
+      # make the same application look like a new preview.
+      - name: Identify the application before stamping channel versions
+        run: |
+          source=$(git ls-files -s -- client/src client/public client/index.html client/vite.config.ts client/package-lock.json server shared ':!client/src/releaseNotes.ts' ':!*.test.*' ':!*_test.go' | git hash-object --stdin)
+          echo "ATHENA_APPLICATION=$source" >> "$GITHUB_ENV"
+
       - name: Stamp the candidate client and server together
         working-directory: client
         env:
@@ -155,6 +162,7 @@ jobs:
             ATHENA_VERSION=${{ env.ATHENA_VERSION }}
             ATHENA_RELEASE_CHANNEL=${{ inputs.channel || 'stable' }}
           labels: |
+            org.athenaeum.application=${{ env.ATHENA_APPLICATION }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ env.ATHENA_VERSION }}
