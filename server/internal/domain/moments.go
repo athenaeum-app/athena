@@ -155,8 +155,10 @@ func ListMoments(archiveID *string, cursor *MomentCursor, limit int, filter *Mom
 	}
 	selectSQL, args = appendMomentFilter(selectSQL, args, filter, "")
 	if cursor != nil {
-		selectSQL += ` AND (timestamp < ? OR (timestamp = ? AND id < ?))`
-		args = append(args, cursor.Timestamp, cursor.Timestamp, cursor.ID)
+		// A row comparison lets SQLite seek straight to the cursor. The
+		// equivalent OR expression walks every earlier page first.
+		selectSQL += ` AND (timestamp, id) < (?, ?)`
+		args = append(args, cursor.Timestamp, cursor.ID)
 	}
 	selectSQL += ` ORDER BY timestamp DESC, id DESC LIMIT ?`
 	args = append(args, limit)
