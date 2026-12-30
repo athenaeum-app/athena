@@ -72,7 +72,7 @@ test.describe('pinned moments stay current', () => {
         try {
             await openSettledFeed(page, 'pinned body before the edit')
 
-            await page.locator('.fa-pencil').first().click()
+            await page.getByRole('button', { name: 'Edit Moment', exact: true }).first().click()
             // The modal editor's textarea, not the inline composer's, which is
             // also on the page and comes first in DOM order.
             const body = page.locator('textarea').last()
@@ -113,7 +113,7 @@ test.describe('pinned moments stay current', () => {
         try {
             await openSettledFeed(page, 'pinned body about to be deleted')
 
-            await page.locator('.fa-trash').first().click()
+            await page.getByRole('button', { name: 'Delete Moment', exact: true }).first().click()
             await page.getByRole('button', { name: 'Delete', exact: true }).click()
 
             // Tight: the delta poll would eventually clear it anyway, so a

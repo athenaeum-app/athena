@@ -175,7 +175,7 @@ test.describe('the same two rows on a phone', () => {
         // The phone shows one moment at a time, and a pin from any other spec
         // sits ahead of everything in the swiper. Searching drops the pinned
         // prefix as well as narrowing, so the card on screen is this one.
-        await page.locator('i.fa-magnifying-glass').first().evaluate((el) => (el as HTMLElement).click())
+        await page.getByRole('button', { name: 'Search Moments', exact: true }).first().evaluate((el) => (el as HTMLElement).click())
         await page.getByPlaceholder('Search Moments').fill(NOTE)
         await expect(page.getByRole('heading', { name: NOTE })).toBeVisible()
 

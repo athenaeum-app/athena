@@ -51,7 +51,7 @@ test('owner setup → archive → moment → edit → delete', async ({ page }) 
     await expect(card).toBeVisible()
 
     // --- Edit the moment (pencil icon opens the modal editor) ---
-    await card.locator('i.fa-pencil').click()
+    await card.getByRole('button', { name: 'Edit Moment', exact: true }).click()
     // Scope to the modal: the inline composer has an identical title field.
     const modal = page.locator('.fixed').filter({ hasText: 'Edit Moment' }).first()
     await expect(modal.getByRole('heading', { name: 'Edit Moment' })).toBeVisible()
@@ -62,7 +62,7 @@ test('owner setup → archive → moment → edit → delete', async ({ page }) 
     await expect(page.getByTestId('moment-card').filter({ hasText: 'My first entry' })).toHaveCount(0)
 
     // --- Delete the moment (in-app confirm dialog, not window.confirm) ---
-    await page.getByTestId('moment-card').filter({ hasText: 'My edited entry' }).locator('i.fa-trash').click()
+    await page.getByTestId('moment-card').filter({ hasText: 'My edited entry' }).getByRole('button', { name: 'Delete Moment', exact: true }).click()
     await page.getByRole('button', { name: 'Delete', exact: true }).click()
 
     await expect(page.getByTestId('moment-card').filter({ hasText: 'My edited entry' })).toHaveCount(0)

@@ -77,7 +77,7 @@ export const MomentSwiper: Component<MomentSwiperProps> = (props) => {
     }
 
     const isInteractive = (el: HTMLElement | null) =>
-        !!el?.closest('button, a, input, textarea, select, i.material-symbols-outlined, i.fa-solid')
+        !!el?.closest('button, a, input, textarea, select, i.material-symbols-outlined')
 
     const onPointerDown = (e: PointerEvent) => {
         interactiveStart = isInteractive(e.target as HTMLElement)

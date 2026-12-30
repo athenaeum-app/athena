@@ -14,8 +14,9 @@ for (const mobile of [false, true]) {
             })
             expect(login.ok()).toBeTruthy()
             const [original] = await (await request.get('/api/v1/archives')).json()
-            const destination = await (await request.post('/api/v1/archives', { data: { name: 'Moved ' + device } })).json()
-            const title = 'Move this Moment on ' + device
+            const run = Date.now()
+            const destination = await (await request.post('/api/v1/archives', { data: { name: 'Moved ' + run } })).json()
+            const title = 'Move this Moment on ' + device + ' ' + run
             const moment = await (await request.post('/api/v1/moments', {
                 data: { archive_id: original.id, title, content: 'Keep this body.' },
             })).json()
@@ -27,7 +28,7 @@ for (const mobile of [false, true]) {
                 } else {
                     const card = page.getByTestId('moment-card').filter({ hasText: title })
                     await card.hover()
-                    await card.locator('i.fa-pencil').click()
+                    await card.getByRole('button', { name: 'Edit Moment', exact: true }).click()
                 }
                 const modal = page.locator('.fixed').filter({ hasText: 'Edit Moment' }).first()
                 const picker = modal.locator('select').first()

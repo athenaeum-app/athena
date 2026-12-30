@@ -317,22 +317,22 @@ export const Feed: Component<FeedProps> = (props) => {
                             </i>
                         </Show>
                         <Show when={props.canEditMoment(p.moment)}>
-                            <i
-                                class="fa-solid fa-pencil text-icon hover:text-icon-hover transition-colors hover:cursor-pointer"
+                            <button type="button" aria-label="Edit Moment" title="Edit Moment"
+                                class="material-symbols-outlined text-lg text-icon hover:text-icon-hover transition-colors hover:cursor-pointer"
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     props.onEditMoment(p.moment)
                                 }}
-                            />
+                            >edit</button>
                         </Show>
                         <Show when={props.canDeleteMoment(p.moment)}>
-                            <i
-                                class="fa-solid fa-trash text-icon hover:text-danger transition-colors hover:cursor-pointer"
+                            <button type="button" aria-label="Delete Moment" title="Delete Moment"
+                                class="material-symbols-outlined text-lg text-icon hover:text-danger transition-colors hover:cursor-pointer"
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     confirmDelete(p.moment)
                                 }}
-                            />
+                            >delete</button>
                         </Show>
                     </div>
                 </div>
@@ -538,14 +538,14 @@ export const Feed: Component<FeedProps> = (props) => {
                     width-transition and can't get coerced by the UA into an
                     overflow-y: auto on a box that scroll touches pass through. */}
                 <div class="flex w-full items-center justify-between gap-2 overflow-x-hidden">
-                    <i
+                    <button type="button" aria-label="Search Moments" title="Search Moments"
                         onClick={() => {
                             setIsSearching(true)
                             if (searchBarRef) searchBarRef.focus()
                         }}
-                        hidden={isSearching()}
-                        class="fa-solid text-icon fa-magnifying-glass hover:cursor-pointer"
-                    />
+                        class="material-symbols-outlined text-icon hover:cursor-pointer"
+                        classList={{ hidden: isSearching() }}
+                    >search</button>
                     <input
                         ref={searchBarRef}
                         onKeyDown={(e) => {

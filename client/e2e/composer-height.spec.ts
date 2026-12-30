@@ -77,7 +77,7 @@ test.describe('composer height, desktop', () => {
 
         const card = page.locator('[data-moment-id]').filter({ hasText: TITLE }).first()
         await card.hover()
-        await card.locator('i.fa-pencil').click()
+        await card.getByRole('button', { name: 'Edit Moment', exact: true }).click()
         // Scoped: the inline composer behind the modal has the same placeholder.
         const modal = page.locator('.fixed').filter({ hasText: 'Edit Moment' }).first()
         await expect(modal.getByRole('heading', { name: 'Edit Moment' })).toBeVisible()
@@ -137,7 +137,7 @@ test.describe('composer height, desktop, heavily tagged', () => {
         await page.goto('/')
         const card = page.locator(`[data-moment-id="${m.id}"]`).first()
         await card.hover()
-        await card.locator('i.fa-pencil').click()
+        await card.getByRole('button', { name: 'Edit Moment', exact: true }).click()
         const modal = page.locator('.fixed').filter({ hasText: 'Edit Moment' }).first()
         await expect(modal.getByRole('heading', { name: 'Edit Moment' })).toBeVisible()
 
@@ -197,7 +197,7 @@ test.describe('composer height, crowded column', () => {
         await page.goto('/')
         const card = page.locator(`[data-moment-id="${m.id}"]`).first()
         await card.hover()
-        await card.locator('i.fa-pencil').click()
+        await card.getByRole('button', { name: 'Edit Moment', exact: true }).click()
         const modal = page.locator('.fixed').filter({ hasText: 'Edit Moment' }).first()
         await expect(modal.getByRole('heading', { name: 'Edit Moment' })).toBeVisible()
 
