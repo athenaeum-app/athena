@@ -4,6 +4,7 @@ import { createStore, produce } from 'solid-js/store'
 import { api, type Canvas, type CanvasNode, type CanvasEdge, type CanvasNodeKind, type Moment, type Project } from '../api'
 import { useUI } from '../ui'
 import { Modal, PickerDialog } from './Modal'
+import { ConnectionsButton } from './CanvasActions'
 import { embedToken, isEmbedKind, type EmbedCandidate, type EmbedKind } from '../embedSearch'
 import { ConvertNode, NodeAutocomplete, ReferencePicker, pastedReference } from './CanvasReferences'
 import { openModalCount } from '../modalStack'
@@ -47,6 +48,7 @@ interface CanvasModuleProps {
     // opens on its "select a canvas" placeholder, one click short of the thing
     // that was referenced.
     initialCanvasId?: string
+    initialNodeId?: string
 }
 
 const MIN_SCALE = 0.25
@@ -234,11 +236,13 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     // away from it: indistinguishable from an empty canvas. Zoom stays inside
     // the same limits the wheel and pinch obey, so framing one small node fills
     // the surface no more than zooming in by hand would.
-    const frameNodes = () => {
+    const frameNodes = (focusId?: string) => {
         // The surface only exists once a canvas is active, and its size is only
         // measurable after that render, so wait a frame before reading it.
         requestAnimationFrame(() => {
-            const nodes = active()?.nodes ?? []
+            const allNodes = active()?.nodes ?? []
+            const focus = allNodes.find(node => node.id === focusId)
+            const nodes = focus ? [focus] : allNodes
             const rect = surfaceRef?.getBoundingClientRect()
             if (!nodes.length || !rect?.width || !rect?.height) {
                 setPan({ x: 0, y: 0 })
@@ -262,13 +266,13 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
         })
     }
 
-    const openCanvas = async (id: string) => {
+    const openCanvas = async (id: string, focusId?: string) => {
         try {
             const canvas = await api.getCanvas(id)
             setCanvasStore('c', { ...canvas, nodes: canvas.nodes ?? [], edges: canvas.edges ?? [] })
-            setSelection([])
+            setSelection(focusId && canvas.nodes?.some(node => node.id === focusId) ? [focusId] : [])
             setShowList(false) // mobile: dismiss the drawer once a canvas is open
-            frameNodes()
+            frameNodes(focusId)
         } catch (err) {
             console.error('Failed to open canvas:', err)
             ui.toast('Could not open canvas.', 'error')
@@ -282,7 +286,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
         on(
             () => props.initialCanvasId,
             (id) => {
-                if (id) void openCanvas(id)
+                if (id) void openCanvas(id, props.initialNodeId)
             },
         ),
     )
@@ -961,6 +965,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                         </button>
                         <span class="material-symbols-outlined text-highlight text-xl">dashboard</span>
                         <h2 class="text-main text-lg font-bold tracking-widest">CANVAS</h2>
+                        <Show when={active()}>{canvas => <ConnectionsButton kind="canvas" id={canvas().id} title={canvas().title} />}</Show>
                     </div>
                     <button onClick={props.onClose} class="text-sub hover:text-plain transition-colors">
                         <span class="material-symbols-outlined">close</span>
@@ -1644,6 +1649,7 @@ const NodeView: Component<NodeViewProps> = (props) => {
             // which is which, so a test asserting on "the todo reference" had to
             // find it by its content, which every other node can also contain.
             data-node-kind={props.node.kind}
+            data-node-id={props.node.id}
             class="group absolute"
             classList={{
                 // No overflow-hidden here: the connector dots sit *outside* the

@@ -127,11 +127,24 @@ colour off the node palette. The plain-scribble node is the sticky. See
 _Avoid_: note, label, card.
 
 **Reference node**:
-A Canvas node that points at another entity by id and renders its current state:
-`moment-ref` renders the Moment's body, `todo-ref` a checkable list, and
-`project-ref` and `canvas-ref` a summary. The node's box is the clip: content
+A Canvas node that renders the current state of an entity or view. Its kind
+is the Embed kind followed by `-ref`. Its content is the entity ID, except
+for `agenda-ref`, which stores the Agenda scope. A `moment-ref` renders the
+Moment's body and a `todo-ref` a checkable list. The node's box is the clip. Content
 that outgrows it is faded off, never scrolled. The header opens the real thing.
 _Avoid_: link node (that is the URL node), card, embed node.
+
+**Frame**:
+A named group of Canvas nodes. Select the name to move the group. Collapsing
+a Frame hides its contents locally. Exports still include those nodes.
+
+**Referenced in**:
+The places that point to an item through an Embed, a Reference node or a
+direct link. A Canvas result opens at the specific node.
+
+**Explore in Canvas**:
+A view of an item's incoming and outgoing relationships. Expand or hide
+branches before saving them to a Canvas.
 
 ## Embeds
 
@@ -309,6 +322,15 @@ in"). Revocable on logout. See
 _Avoid_: token, login, JWT.
 
 ## Sync and history
+
+**Release channel**:
+The server-wide choice between Stable and Experimental. Both run against the
+same Library. A switch changes the server and its embedded client for everyone.
+
+**Recovery point**:
+A verified copy of the stopped Library, including uploads and configuration,
+paired with the exact server image. Software rollback keeps current data.
+Full recovery replaces it with the copy from the selected point.
 
 **Library version**:
 A monotonically increasing integer representing the cumulative state of the

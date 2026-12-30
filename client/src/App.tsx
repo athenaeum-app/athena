@@ -29,6 +29,9 @@ import { AdminModal } from './components/AdminModal'
 import { TodoModule } from './components/TodoModule'
 import { ProjectsModule, type HubTab } from './components/ProjectsModule'
 import { CanvasModule } from './components/CanvasModule'
+import { CanvasActions } from './components/CanvasActions'
+import { canvasAction, setCanvasAction, setCanSendToCanvas } from './canvasActions'
+import type { RelatedEntity } from './relationships'
 import { LibrariesPanel, librariesSwitcherVisible } from './components/LibrariesPanel'
 import { MenuPanel } from './components/MenuPanel'
 import { FocusedMomentModal } from './components/FocusedMomentModal'
@@ -61,6 +64,11 @@ export const App: Component = () => {
     const canPin = () => hasPermission(perms(), 20) // PIN_MOMENT
     const canManageTodos = () => hasPermission(perms(), 21) // MANAGE_TODOS
     const canManageCanvas = () => hasPermission(perms(), 22) // MANAGE_CANVAS
+    createEffect(() => setCanSendToCanvas(canManageCanvas()))
+    onCleanup(() => {
+        setCanvasAction(undefined)
+        setCanSendToCanvas(false)
+    })
     const canManageProjects = () => hasPermission(perms(), 24) // MANAGE_PROJECTS
     // Editing and deleting a moment are split into own/any variants server-side
     // (bits 2-5), so the gate depends on who wrote it rather than being a flat
@@ -159,6 +167,7 @@ export const App: Component = () => {
     // opens on that one instead of its "select a canvas" placeholder. Cleared
     // when the module closes, so the nav button still opens the plain list.
     const [requestedCanvasId, setRequestedCanvasId] = createSignal<string | undefined>()
+    const [target, setTarget] = createSignal<RelatedEntity>()
     const openCanvas = (id?: string) => {
         setRequestedCanvasId(id)
         setShowCanvas(true)
@@ -167,6 +176,33 @@ export const App: Component = () => {
         setShowCanvas(false)
         setRequestedCanvasId(undefined)
     }
+    const navigateConnection = (entity: RelatedEntity) => {
+        setCanvasAction(undefined)
+        if (entity.kind === 'moment') {
+            setFocusMomentId(entity.id)
+            return
+        }
+        setFocusMomentId(null)
+        closeCanvas()
+        closeProjects()
+        setShowTodos(false)
+        setShowChat(false)
+        // Reset the previous module before opening a second destination in it.
+        queueMicrotask(() => {
+            setTarget(entity)
+            switch (entity.kind) {
+                case 'canvas': openCanvas(entity.id); break
+                case 'project': openProject(entity.id); break
+                case 'doc': openDoc(entity.id, entity.project_id!); break
+                case 'card': openProject(entity.project_id, 'board'); break
+                case 'chat': setShowChat(true); break
+                default: setShowTodos(true)
+            }
+        })
+    }
+    createEffect(() => {
+        if (!showCanvas() && !showTodos() && !showProjects() && !showChat()) setTarget(undefined)
+    })
     // Which project a ::project:id:: embed asked for; same contract as
     // requestedCanvasId above.
     const [requestedProjectId, setRequestedProjectId] = createSignal<string | undefined>()
@@ -1234,6 +1270,7 @@ export const App: Component = () => {
 
             <Show when={showChat()}>
                 <ChatModal
+                    initialMessageId={target()?.kind === 'chat' ? target()?.id : undefined}
                     onClose={() => setShowChat(false)}
                     onOpenMoment={(id) => setFocusMomentId(id)}
                     onOpenTodo={() => setShowTodos(true)}
@@ -1283,6 +1320,8 @@ export const App: Component = () => {
 
             <Show when={showTodos()}>
                 <TodoModule
+                    initialListId={target()?.kind === 'todo' ? target()?.id : target()?.list_id}
+                    initialTaskId={target()?.kind === 'task' ? target()?.id : undefined}
                     onClose={() => setShowTodos(false)}
                     canManage={canManageTodos()}
                     onOpenMoment={(id) => setFocusMomentId(id)}
@@ -1296,6 +1335,7 @@ export const App: Component = () => {
                     onClose={closeProjects}
                     canManage={canManageProjects()}
                     initialProjectId={requestedProjectId()}
+                    initialCardId={target()?.kind === 'card' ? target()?.id : undefined}
                     initialProjectTab={requestedProjectTab()}
                     initialDocumentId={requestedDocumentId()}
                     onOpenMoment={(id) => setFocusMomentId(id)}
@@ -1311,6 +1351,7 @@ export const App: Component = () => {
                     canCreateMoment={canCreateMoment()}
                     canManageTodos={canManageTodos()}
                     initialCanvasId={requestedCanvasId()}
+                    initialNodeId={target()?.node_id}
                     onOpenMoment={(id) => setFocusMomentId(id)}
                     onOpenTodo={() => setShowTodos(true)}
                     onOpenProject={openProject}
@@ -1351,6 +1392,9 @@ export const App: Component = () => {
             </Show>
 
             {/* Global image viewer: any content image opens it (ADR image work). */}
+            <Show when={canvasAction()} keyed>
+                {action => <CanvasActions action={action} navigate={navigateConnection} />}
+            </Show>
             <Lightbox />
         </div>
     )

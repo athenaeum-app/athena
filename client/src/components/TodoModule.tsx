@@ -1,4 +1,5 @@
-import { createSignal, createMemo, For, Show, onMount, type Component } from 'solid-js'
+import { createSignal, createMemo, createEffect, For, Show, onCleanup, onMount, type Component } from 'solid-js'
+import { ConnectionsButton } from './CanvasActions'
 import { createStore, produce, reconcile } from 'solid-js/store'
 import { api, type Project, type TodoList, type TodoItem, type TodoResetMode } from '../api'
 import { dueMs } from '../projectAgenda'
@@ -40,6 +41,8 @@ import { PRIORITIES, priorityColor } from '../priority'
 // surface is read-only.
 
 interface TodoModuleProps {
+    initialListId?: string
+    initialTaskId?: string
     onClose: () => void
     canManage: boolean
     onOpenMoment?: (id: string) => void
@@ -287,6 +290,30 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
     }
 
     onMount(load)
+
+    let surface!: HTMLDivElement
+    createEffect(() => {
+        const taskId = props.initialTaskId
+        const listId = props.initialListId
+        if ((!taskId && !listId) || loading() || loadError()) return
+        setBoardView('board')
+        setSearch('')
+        setDoneFilter('all')
+        const selector = taskId ? `[data-task-id="${CSS.escape(taskId)}"]` : `[data-list-id="${CSS.escape(listId!)}"]`
+        const frame = requestAnimationFrame(() => {
+            const target = surface.querySelector<HTMLElement>(selector)
+            if (!target) {
+                ui.toast('This item is no longer available.', 'error')
+                return
+            }
+            target.scrollIntoView({ block: 'center', inline: 'center' })
+            target.animate([
+                { boxShadow: '0 0 0 3px var(--color-highlight)' },
+                { boxShadow: '0 0 0 3px transparent' },
+            ], { duration: 2400 })
+        })
+        onCleanup(() => cancelAnimationFrame(frame))
+    })
 
     // --- list mutations ---
 
@@ -576,7 +603,7 @@ export const TodoModule: Component<TodoModuleProps> = (props) => {
 
     return (
         <Modal onClose={props.onClose} class="animate-fade-in">
-            <div class={`bg-element-matte border-element-accent flex h-[85vh] w-[92vw] flex-col rounded-lg border shadow-2xl overflow-hidden ${MODAL_WIDTH_CLASS[prefs().todoWidth]}`}>
+            <div ref={surface} class={`bg-element-matte border-element-accent flex h-[85vh] w-[92vw] flex-col rounded-lg border shadow-2xl overflow-hidden ${MODAL_WIDTH_CLASS[prefs().todoWidth]}`}>
                 {/* Header */}
                 <div class="bg-element border-element-accent flex flex-wrap items-center justify-between gap-3 border-b px-5 py-3">
                     <div class="flex items-center gap-2">
@@ -945,6 +972,7 @@ const TasksPlanner: Component<{
                         )}
                     </For>
                 </div>
+                <ConnectionsButton kind="agenda" id={scope()} title={`Agenda (${scope()})`} />
                 <PlannerViewSwitch
                     view={view()}
                     setView={(v) => setPref('tasksPlannerView', v)}
@@ -1066,7 +1094,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
     }
 
     return (
-        <div data-testid="todo-column" class="bg-element border-element-accent flex max-h-full w-72 shrink-0 flex-col rounded-lg border">
+        <div data-list-id={props.list.id} data-testid="todo-column" class="bg-element border-element-accent flex max-h-full w-72 shrink-0 flex-col rounded-lg border">
             {/* Column header */}
             <div class="border-element-accent flex flex-col gap-2 border-b p-3">
                 <div class="flex items-center gap-2">
@@ -1114,6 +1142,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                             </button>
                         </div>
                     </Show>
+                    <ConnectionsButton kind="todo" id={props.list.id} title={props.list.title} />
                     <Show
                         when={props.canManage}
                         fallback={<span class="text-main font-serif flex-1 truncate text-sm font-semibold">{props.list.title}</span>}
@@ -1390,6 +1419,7 @@ const ItemCard: Component<ItemCardProps> = (props) => {
 
     return (
         <div
+            data-task-id={props.item.id}
             class="group bg-element-matte border-element-accent flex flex-col gap-1.5 rounded-md border"
             classList={{ 'p-2': !props.subtask, 'p-1.5': props.subtask }}
             style={edgeColor() ? { 'border-left': `3px solid ${edgeColor()}` } : {}}
@@ -1405,7 +1435,7 @@ const ItemCard: Component<ItemCardProps> = (props) => {
                         <span
                             onClick={startEdit}
                             data-testid="todo-item-text"
-                            class="flex-1 break-words text-sm"
+                            class="min-w-0 flex-1 break-words text-sm"
                             classList={{
                                 'text-sub line-through': props.item.done,
                                 'text-main': !props.item.done,
@@ -1426,10 +1456,11 @@ const ItemCard: Component<ItemCardProps> = (props) => {
                             if (e.key === 'Enter') commit()
                             else if (e.key === 'Escape') setEditing(false)
                         }}
-                        class="bg-element text-main border-element-accent focus:border-highlight flex-1 rounded border px-1.5 py-0.5 text-sm focus:outline-none"
+                        class="bg-element text-main border-element-accent focus:border-highlight min-w-0 flex-1 rounded border px-1.5 py-0.5 text-sm focus:outline-none"
                     />
                 </Show>
 
+                <ConnectionsButton kind="task" id={props.item.id} list_id={props.item.list_id} title={props.item.text} />
                 <Show when={props.subCount && props.subCount.total > 0}>
                     <span
                         class="text-sub bg-element-accent mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"

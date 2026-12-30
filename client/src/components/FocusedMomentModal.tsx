@@ -3,6 +3,7 @@ import { api, type Moment, type Archive, type Tag } from '../api'
 import { MomentBody } from './MomentBody'
 import { LinkPreviewList } from './LinkPreview'
 import { Modal } from './Modal'
+import { ConnectionsButton } from './CanvasActions'
 import { contrastingTextColor } from '../tagColors'
 import { useUI } from '../ui'
 import { prefs } from '../prefs'
@@ -108,6 +109,7 @@ export const FocusedMomentModal: Component<{
             <div class="bg-element-matte border-element-accent relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl">
                 {/* Actions, pinned top-right over the content. */}
                 <div class="absolute right-3 top-3 z-10 flex items-center gap-1">
+                    <Show when={moment()}>{entry => <ConnectionsButton kind="moment" id={entry().id} title={entry().title} />}</Show>
                     <Show when={props.canPin && props.onTogglePin && moment()}>
                         <button
                             onClick={() => props.onTogglePin!(moment()!, !moment()!.pinned)}

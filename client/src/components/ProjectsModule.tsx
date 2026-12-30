@@ -1,5 +1,6 @@
 import { createSignal, createMemo, createEffect, on, untrack, For, Match, Show, Switch, onMount, onCleanup, type Component, type JSX } from 'solid-js'
 import { createStore, produce, reconcile } from 'solid-js/store'
+import { ConnectionsButton } from './CanvasActions'
 import {
     APIError,
     api,
@@ -86,6 +87,7 @@ interface ProjectsModuleProps {
     // A ::project:id:: embed elsewhere in the app asked for this project;
     // open straight onto it instead of the portfolio.
     initialProjectId?: string
+    initialCardId?: string
     // Which tab that project should open on. The Tasks agenda sends a card or
     // a milestone here, and the board is where those live.
     initialProjectTab?: HubTab
@@ -392,6 +394,7 @@ export const ProjectsModule: Component<ProjectsModuleProps> = (props) => {
     // module is already open (from the focused reader above it) retargets it.
     createEffect(() => {
         if (props.initialProjectId) openProjectAt(props.initialProjectId, props.initialProjectTab)
+        if (props.initialCardId) setOpenCardId(props.initialCardId)
     })
     createEffect(() => {
         if (props.initialDocumentId && props.initialProjectId) {
@@ -1842,6 +1845,7 @@ const Hub: Component<{
                     <span class="material-symbols-outlined">arrow_back</span>
                 </button>
                 <span class="text-sub text-xs">Projects /</span>
+                <ConnectionsButton kind="project" id={props.project.id} title={props.project.title} />
                 <span class="material-symbols-outlined text-base" style={{ color: accent() }}>{props.project.icon}</span>
                 <span class="font-mono text-xs font-bold" style={{ color: accent() }}>{keyOf(props.project)}</span>
                 <Show when={props.canManage} fallback={<span class="text-main font-serif text-xl font-semibold">{props.project.title}</span>}>
@@ -3578,6 +3582,7 @@ const DocumentView: Component<
                         </>
                     )}
                 </For>
+                <ConnectionsButton kind="doc" id={props.document.id} title={props.document.title} />
                 <Show
                     when={props.canManage && !locked()}
                     fallback={<span class="text-main font-serif min-w-0 flex-1 truncate text-xl font-semibold">{props.document.title}</span>}
@@ -4122,6 +4127,7 @@ const CardModal: Component<{
                     <span class="shrink-0 font-mono text-xs font-bold" style={{ color: props.project.accent }}>
                         {keyOf(props.project)}-{cardNum(props.project, props.card.id)}
                     </span>
+                    <ConnectionsButton kind="card" id={props.card.id} title={props.card.title} />
                     <Show
                         when={props.canManage}
                         fallback={<span class="text-main font-serif min-w-0 flex-1 truncate text-xl font-semibold">{props.card.title}</span>}
