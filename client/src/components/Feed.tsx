@@ -250,6 +250,8 @@ export const Feed: Component<FeedProps> = (props) => {
     // desktop pinned section, so search results aren't reordered by it).
     const mobileMoments = createMemo(() => props.searchQuery ? props.moments : [...props.pinnedMoments, ...props.moments])
     const selection = createMomentSelection(props, mobileMoments)
+    const toolbarButton = 'h-8 shrink-0 items-center justify-center rounded-md leading-none text-icon transition-colors hover:bg-element-accent hover:text-highlight-strongest cursor-pointer'
+    const toolbarIcon = 'material-symbols-outlined flex size-5 items-center justify-center'
 
     const archiveNames = createMemo(() => new Map(props.archives.map(archive => [archive.id, archive.name])))
     const archiveName = (moment: Moment) => archiveNames().get(moment.archive_id)
@@ -596,15 +598,14 @@ export const Feed: Component<FeedProps> = (props) => {
                     container) so it only clips the search input/label's
                     width-transition and can't get coerced by the UA into an
                     overflow-y: auto on a box that scroll touches pass through. */}
-                <div class="flex w-full items-center justify-between gap-2 overflow-x-hidden">
+                <div class="flex w-full shrink-0 items-center gap-1 overflow-x-hidden">
                     <button type="button" aria-label="Search Moments" title="Search Moments"
                         onClick={() => {
                             setIsSearching(true)
                             if (searchBarRef) searchBarRef.focus()
                         }}
-                        class="material-symbols-outlined text-icon hover:cursor-pointer"
-                        classList={{ hidden: isSearching() }}
-                    >search</button>
+                        class={`${toolbarButton} w-8 ${isSearching() ? 'hidden' : 'flex'}`}
+                    ><span aria-hidden="true" class={toolbarIcon}>search</span></button>
                     <input
                         ref={searchBarRef}
                         onKeyDown={(e) => {
@@ -616,14 +617,14 @@ export const Feed: Component<FeedProps> = (props) => {
                         value={props.searchQuery}
                         onFocusOut={() => setIsSearching(false)}
                         placeholder="Search Moments"
-                        class={`${isSearching() ? 'w-full px-2 py-1' : 'w-0 p-0 opacity-0'} bg-element text-sub/80 border-plain/20 rounded-md border transition-all duration-300 focus:outline-none`}
+                        class={`${isSearching() ? 'w-full px-2 py-1' : 'w-0 p-0 opacity-0'} h-8 min-w-0 bg-element text-sub/80 border-plain/20 rounded-md border transition-all duration-300 focus:outline-none`}
                     />
-                    <span class={`${!isSearching() ? 'w-full opacity-100' : 'w-0 opacity-0'} text-main text-center font-bold transition-opacity duration-300`}>
+                    <span class={`${!isSearching() ? 'w-full opacity-100' : 'w-0 opacity-0'} min-w-0 truncate text-main text-center font-bold transition-opacity duration-300`}>
                         {props.searchQuery ? `Results for: ${props.searchQuery}` : ''}
                     </span>
 
                     <button type="button" aria-label="Select Moments" title="Select Moments" aria-pressed={selection.active()}
-                        class="flex items-center shrink-0 gap-1 text-xs font-semibold text-icon hover:text-highlight-strongest cursor-pointer"
+                        class={`${toolbarButton} flex gap-1 px-1.5 text-xs font-semibold`}
                         classList={{ 'text-highlight-strongest': selection.active() }}
                         // Collapsing search on pointer-down moves this button before the click lands.
                         onMouseDown={event => { if (isSearching()) event.preventDefault() }}
@@ -632,7 +633,7 @@ export const Feed: Component<FeedProps> = (props) => {
                             if (selection.active()) selection.cancel()
                             else selection.start()
                         }}>
-                        <span class="material-symbols-outlined text-xl">checklist</span> Select
+                        <span aria-hidden="true" class={toolbarIcon}>checklist</span><span class="leading-none">Select</span>
                     </button>
 
                     {/* List / grid toggle, persisted in prefs. Desktop
@@ -640,9 +641,10 @@ export const Feed: Component<FeedProps> = (props) => {
                     <button
                         onClick={() => setPref('feedView', prefs().feedView === 'grid' ? 'list' : 'grid')}
                         title={prefs().feedView === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
-                        class="text-icon hover:text-highlight-strongest hidden shrink-0 transition-colors hover:cursor-pointer lg:block"
+                        aria-label={prefs().feedView === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+                        class={`${toolbarButton} hidden w-8 lg:flex`}
                     >
-                        <span class="material-symbols-outlined text-xl">{prefs().feedView === 'grid' ? 'view_agenda' : 'grid_view'}</span>
+                        <span aria-hidden="true" class={toolbarIcon}>{prefs().feedView === 'grid' ? 'view_agenda' : 'grid_view'}</span>
                     </button>
 
                     {/* Filter popover (v2.2): date range + media/source. Desktop
@@ -652,12 +654,13 @@ export const Feed: Component<FeedProps> = (props) => {
                         <button
                             onClick={() => setShowFilters((v) => !v)}
                             title="Filter moments"
-                            class="text-icon hover:text-highlight-strongest relative flex items-center transition-colors hover:cursor-pointer"
+                            aria-label="Filter moments"
+                            class={`${toolbarButton} relative flex w-8`}
                             classList={{ 'text-highlight-strongest': activeFilterCount(props.filters) > 0 }}
                         >
-                            <span class="material-symbols-outlined text-xl">filter_list</span>
+                            <span aria-hidden="true" class={toolbarIcon}>filter_list</span>
                             <Show when={activeFilterCount(props.filters) > 0}>
-                                <span class="bg-highlight-strongest text-plain absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-black">
+                                <span class="bg-highlight-strongest text-plain absolute top-0 right-0 flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-black">
                                     {activeFilterCount(props.filters)}
                                 </span>
                             </Show>

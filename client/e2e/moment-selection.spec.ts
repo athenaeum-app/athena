@@ -29,6 +29,38 @@ async function seed(page: Page, suffix: string) {
     return { ids, tagName, memberships }
 }
 
+for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    test.describe(`Feed toolbar at ${viewport.width}px`, () => {
+        test.use({ viewport, hasTouch: viewport.width === 390 })
+        test('centres the toolbar in both views and keeps Select in reach', async ({ page }) => {
+            await seed(page, 'toolbar' + viewport.width)
+            const select = page.getByTitle('Select Moments', { exact: true })
+            await expect(select).toBeVisible()
+            await page.evaluate(() => document.fonts.ready)
+            const check = async () => {
+                const row = select.locator('..')
+                const centres = await row.locator('button:visible, button:visible > span:visible').evaluateAll(elements =>
+                    elements.map(element => {
+                        const box = element.getBoundingClientRect()
+                        return box.y + box.height / 2
+                    }))
+                expect(centres.length).toBeGreaterThanOrEqual(viewport.width === 390 ? 5 : 9)
+                expect(Math.max(...centres) - Math.min(...centres)).toBeLessThan(1)
+            }
+            await check()
+            if (viewport.width > 390) {
+                await page.getByTitle('Switch to grid view').click()
+                await check()
+            }
+            await page.getByTitle('Search Moments').click()
+            await page.getByPlaceholder('Search Moments', { exact: true }).fill('a'.repeat(120))
+            await expect(select).toBeInViewport({ ratio: 1 })
+            await select.click()
+            await expect(select).toHaveAttribute('aria-pressed', 'true')
+        })
+    })
+}
+
 test.describe('Dragging Tags in the Feed', () => {
     test.use({ viewport: { width: 1440, height: 900 } })
 
