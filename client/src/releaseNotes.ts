@@ -16,7 +16,7 @@ const assetCleanupNotes = [
 // Keep notes short and conversational. Readers want to know what they can
 // do and what changed for them. Leave technical details in the commit history.
 export const RELEASE_NOTES: Record<string, string[]> = {
-    '2.40.0': [
+    '2.40.1': [
         'Rename Tags everywhere, filter across your whole library, and use Select to edit Tags on multiple Moments with Undo.',
         'Open a Moment with the expand button, follow Connections, or send a selection to Canvas. Group nodes in Frames, preview connection edits and export your Canvas.',
         'The Feed loads faster and Chat shows outgoing messages immediately. Settings > Server marks Experimental unavailable when it has nothing new to try.',
