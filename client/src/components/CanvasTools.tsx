@@ -10,6 +10,71 @@ const button = 'text-main bg-element hover:bg-element-accent border-element-acce
 const input = 'bg-element text-main border-element-accent min-w-0 w-full rounded-lg border p-2 text-sm'
 const heading = 'text-sub text-xs font-bold uppercase tracking-wider'
 
+export const FrameEditor: Component<{
+    nodes: CanvasNode[]
+    selection: string[]
+    onClose: () => void
+    onFrame: (name: string, ids: string[]) => void
+}> = props => {
+    const [selected, setSelected] = createSignal(new Set(props.selection))
+    const [name, setName] = createSignal('')
+    const [query, setQuery] = createSignal('')
+    const [titles] = createResource(() => props.nodes, canvasTitles)
+    const title = (node: CanvasNode) => nodeTitle(node, titles() ?? new Map())
+    const matches = createMemo(() => {
+        const search = query().trim().toLowerCase()
+        return props.nodes.filter(node =>
+            [title(node), node.kind, frameOf(node)?.name].join(' ').toLowerCase().includes(search))
+    })
+    const hasFrame = () => props.nodes.some(node => selected().has(node.id) && frameOf(node))
+    const toggle = (id: string) => {
+        const next = new Set(selected())
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        setSelected(next)
+    }
+    return (
+        <PickerDialog title="Group nodes in a Frame" onClose={props.onClose}>
+            <form class="text-main flex max-h-[75dvh] flex-col gap-3 overflow-y-auto text-sm" onSubmit={event => {
+                event.preventDefault()
+                if (name().trim() && selected().size) props.onFrame(name().trim(), [...selected()])
+            }}>
+                <p class="text-sub">Name the Frame and choose its nodes. Use the arrow beside its name to collapse or expand it.</p>
+                <input class={input} placeholder="Frame name" aria-label="Frame name" maxlength={48} value={name()}
+                    onInput={event => setName(event.currentTarget.value)} />
+                <div class="flex items-center justify-between">
+                    <h4 class={heading} aria-live="polite">{selected().size} selected</h4>
+                    <button type="button" class="text-sub hover:text-main cursor-pointer disabled:opacity-40"
+                        disabled={!selected().size} onClick={() => setSelected(new Set<string>())}>Clear selection</button>
+                </div>
+                <input class={input} type="search" placeholder="Find nodes" aria-label="Find nodes" value={query()}
+                    onInput={event => setQuery(event.currentTarget.value)} />
+                <div class="border-element-accent min-h-16 max-h-[32dvh] overflow-y-auto rounded-lg border">
+                    <For each={matches()} fallback={<p class="text-sub p-3">{props.nodes.length ? 'No matching nodes.' : 'Add some nodes to your Canvas first.'}</p>}>
+                        {node => <label class="hover:bg-element-accent flex cursor-pointer items-center gap-3 px-3 py-2.5">
+                            <input type="checkbox" class="h-4 w-4 shrink-0" checked={selected().has(node.id)} onChange={() => toggle(node.id)} />
+                            <span class="min-w-0">
+                                <span class="block truncate">{title(node)}</span>
+                                <Show when={frameOf(node)}>{frame => <span class="text-sub block truncate text-xs">In {frame().name}</span>}</Show>
+                            </span>
+                        </label>}
+                    </For>
+                </div>
+                <Show when={hasFrame()}>
+                    <p class="text-sub text-xs">Grouping moves selected nodes out of their current Frames.</p>
+                </Show>
+                <div class="flex flex-wrap justify-end gap-2">
+                    <Show when={hasFrame()}>
+                        <button class={button + ' mr-auto'} type="button" onClick={() => props.onFrame('', [...selected()])}>Ungroup</button>
+                    </Show>
+                    <button class={button} type="button" onClick={props.onClose}>Cancel</button>
+                    <button class={button} disabled={!name().trim() || !selected().size}>Group</button>
+                </div>
+            </form>
+        </PickerDialog>
+    )
+}
+
 export const CanvasTools: Component<{
     canvas: Canvas
     selection: string[]
@@ -17,6 +82,7 @@ export const CanvasTools: Component<{
     onClose: () => void
     onFocus: (node: CanvasNode) => void
     onFrame: (name: string) => void
+    onChooseNodes: () => void
     onLayout: (layout: Layout) => void
 }> = props => {
     const ui = useUI()
@@ -61,8 +127,11 @@ export const CanvasTools: Component<{
                 </div>
                 <Show when={props.canManage}>
                     <div>
-                        <h4 class={heading}>Frame selection ({props.selection.length})</h4>
-                        <Show when={props.selection.length} fallback={<p class="text-sub mt-1 text-xs">Use Select to draw around nodes, or Shift-click to select several.</p>}>
+                        <div class="flex items-center justify-between">
+                            <h4 class={heading}>Frame selection ({props.selection.length})</h4>
+                            <button class={button} onClick={props.onChooseNodes}>Choose nodes</button>
+                        </div>
+                        <Show when={props.selection.length} fallback={<p class="text-sub mt-1 text-xs">Choose nodes here or Shift-click them on the Canvas to group them in a collapsible Frame.</p>}>
                             <form class="mt-2 flex gap-1" onSubmit={event => {
                                 event.preventDefault()
                                 if (frameName().trim()) props.onFrame(frameName().trim())

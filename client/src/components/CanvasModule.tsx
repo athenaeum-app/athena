@@ -13,7 +13,7 @@ import { useIsDesktop } from '../media'
 import { createLongPress } from '../longPress'
 import { MomentBody, ProjectSummary, TodoChecklist, createTodoEmbed, excerpt } from './MomentBody'
 import { CanvasThumbnail } from './CanvasThumbnail'
-import { CanvasFrames, CanvasLine, CanvasMap, CanvasTools, ConnectionEditor } from './CanvasTools'
+import { CanvasFrames, CanvasLine, CanvasMap, CanvasTools, ConnectionEditor, FrameEditor } from './CanvasTools'
 import { arrangeNodes, canvasStyle, connectionOf, frameOf, type Connection, type Layout } from '../canvasGeometry'
 
 // Prepend https:// when a link node's URL has no scheme, so `example.com`
@@ -188,6 +188,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     const [selection, setSelection] = createSignal<string[]>([])
     const [collapsed, setCollapsed] = createSignal(new Set<string>())
     const [toolsOpen, setToolsOpen] = createSignal(false)
+    const [frameOpen, setFrameOpen] = createSignal(false)
     const [mapOpen, setMapOpen] = createSignal(false)
     const [editingEdge, setEditingEdge] = createSignal<{ edge: CanvasEdge; draft: Connection }>()
     const [surfaceSize, setSurfaceSize] = createSignal({ width: 0, height: 0 })
@@ -300,6 +301,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
             setSelection(focusId && canvas.nodes?.some(node => node.id === focusId) ? [focusId] : [])
             setCollapsed(new Set<string>())
             setToolsOpen(false)
+            setFrameOpen(false)
             setEditingEdge(undefined)
             setShowList(false) // mobile: dismiss the drawer once a canvas is open
             frameNodes(focusId)
@@ -441,14 +443,29 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
         }
     }
 
-    const groupSelection = (name: string) => {
+    const openFrameEditor = () => {
+        if (arranging()) return
+        setToolsOpen(false)
+        setFrameOpen(true)
+    }
+
+    const groupSelection = async (name: string, ids = selection()) => {
+        const canvas = active()
+        if (!props.canManage || !canvas || arranging()) return
+        setFrameOpen(false)
         // A library on a private LAN may be using plain HTTP, where
         // crypto.randomUUID is unavailable.
         const frame = name ? { name, id: crypto.getRandomValues(new Uint32Array(4)).join('-') } : undefined
-        const members = active()?.nodes.filter(node => selection().includes(node.id)) ?? []
-        void applyArrangement(members.map(node => ({
+        const selected = new Set(ids)
+        const members = canvas.nodes.filter(node => selected.has(node.id))
+        await applyArrangement(members.map(node => ({
             id: node.id, style: JSON.stringify({ ...canvasStyle(node), frame }),
         })))
+        if (active()?.id !== canvas.id) return
+        setSelection(members.filter(visible).map(node => node.id))
+        // The checklist can include off-screen nodes. Show the new frame and
+        // its collapse control even when the chosen nodes were out of view.
+        if (frame) frameNodes()
     }
 
     const layoutCanvas = async (layout: Layout) => {
@@ -1030,7 +1047,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     // --- keyboard ---
 
     const onKeyDown = (e: KeyboardEvent) => {
-        if (toolsOpen() || editingEdge()) return
+        if (toolsOpen() || editingEdge() || frameOpen()) return
         if (e.defaultPrevented || referencePicker() || conversion()) return
         if (e.key === 'Escape') {
             // The pickers and the guide are dialogs and answer Escape for
@@ -1196,7 +1213,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                     {/* Toolbar: top-left on desktop; a bottom, horizontally
                                         scrollable bar on mobile so all tools stay reachable. */}
                                     <Show when={props.canManage}>
-                                        <div class="bg-element-matte border-element-accent absolute left-3 top-3 z-10 flex items-center gap-1 overflow-x-auto rounded-lg border p-1 shadow-lg max-lg:left-2 max-lg:right-2 max-lg:top-auto max-lg:bottom-3 lg:max-w-[calc(100%-14rem)]">
+                                        <div class="bg-element-matte border-element-accent absolute left-3 top-3 z-10 flex items-center gap-1 overflow-x-auto rounded-lg border p-1 shadow-lg max-lg:left-2 max-lg:right-2 max-lg:top-auto max-lg:bottom-3 lg:max-w-[calc(100%-19rem)]">
                                             <ToolButton icon="notes" label="Add text" onClick={() => addText()} />
                                             <ToolButton icon="sticky_note_2" label="Add sticky note" onClick={() => addSticky()} />
                                             <ToolButton icon="crop_square" label="Add shape" onClick={() => addShape()} />
@@ -1237,6 +1254,13 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
 
                                     {/* Top-right: zoom + help */}
                                     <div class="absolute right-3 top-3 z-10 flex items-center gap-2">
+                                        <Show when={props.canManage}>
+                                            <button title="Group nodes in a collapsible Frame" disabled={arranging()} onClick={openFrameEditor}
+                                                class="bg-element-matte border-element-accent text-main hover:bg-element-accent flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-bold disabled:opacity-50">
+                                                <span class="material-symbols-outlined text-base" aria-hidden="true">frame_source</span>
+                                                Frame
+                                            </button>
+                                        </Show>
                                         <div class="bg-element-matte border-element-accent flex rounded-lg border">
                                             <ToolButton icon="map" label="Mini-map" active={mapOpen()} onClick={() => setMapOpen(value => !value)} />
                                             <ToolButton icon={arranging() ? 'hourglass_empty' : 'tune'} label="Canvas tools" onClick={() => !arranging() && setToolsOpen(true)} />
@@ -1256,7 +1280,10 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                     {/* Pan/zoom surface */}
                                     <Show when={toolsOpen()}>
                                         <CanvasTools canvas={canvas()} canManage={props.canManage} selection={selection()} onClose={() => setToolsOpen(false)}
-                                            onFocus={focusResult} onFrame={groupSelection} onLayout={layoutCanvas} />
+                                            onFocus={focusResult} onFrame={groupSelection} onChooseNodes={openFrameEditor} onLayout={layoutCanvas} />
+                                    </Show>
+                                    <Show when={frameOpen() && props.canManage}>
+                                        <FrameEditor nodes={canvas().nodes} selection={selection()} onClose={() => setFrameOpen(false)} onFrame={groupSelection} />
                                     </Show>
                                     <Show when={mapOpen()}>
                                         <CanvasMap canvas={canvas()} onCenter={centerAt} viewport={{
@@ -2517,7 +2544,8 @@ const GuideOverlay: Component<{ onClose: () => void }> = (props) => (
                 <GuideRow icon="add_box" title="Add nodes">Use the toolbar, or right-click empty space to drop a node where you click.</GuideRow>
                 <GuideRow icon="open_with" title="Move & edit">Drag a node from anywhere on its body except a link, a checkbox or a button, which take the click instead. Double-click a text, sticky or shape node to edit it.</GuideRow>
                 <GuideRow icon="conversion_path" title="Connect">Drag an edge dot to another node, or drop it on empty space to add a connected node. Click the line to edit its label, direction or colour, or to remove it.</GuideRow>
-                <GuideRow icon="tune" title="Canvas tools">Find a node, arrange the Canvas or export it. Select several nodes to group them in a frame. Click the frame name to select the group, then drag any member to move it.</GuideRow>
+                <GuideRow icon="frame_source" title="Frames">Choose Frame, name it, check the nodes to include and choose Group. Use the arrow to collapse or expand it. Choose the Frame name to select all members, then drag one to move the group or choose Frame and Ungroup to separate them.</GuideRow>
+                <GuideRow icon="tune" title="Canvas tools">Find a node, arrange the Canvas or export it.</GuideRow>
                 <GuideRow icon="sticky_note_2" title="Text vs. sticky">Both are coloured cards, and a new one picks its colour for you. A sticky holds plain text; a text node is written the way a moment is, so markdown, images and embeds all work in it (up to {MAX_NODE_TEXT.toLocaleString()} characters).</GuideRow>
                 <GuideRow icon="alternate_email" title="Embeds in a text node">Type <code>[[</code> to search by name. Narrow the search with a prefix like <code>[[task:</code> or <code>[[doc:</code>.</GuideRow>
                 <GuideRow icon="link" title="Reference nodes">Choose Add reference or paste an Embed onto the Canvas. Find a Moment, Todo list, Task, Project, Card, Document, Canvas or Agenda.</GuideRow>

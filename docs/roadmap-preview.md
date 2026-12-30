@@ -43,8 +43,13 @@ graphs because chat messages have no Embed kind.
   a complete Athena Embed on the surface to create a Reference node.
 - Convert a Text node to a Moment or a sticky to a Task from its node menu.
   Check that the new Reference node retains the original connections.
-- Click a connection to label or style it. Select nodes and name a Frame
-  in Canvas tools. Collapsing a Frame affects only your current view.
+- Click a connection and change its label, direction, colour or line style.
+  Watch the preview as you edit. Save to keep the changes or close to discard.
+- Choose **Frame** beside the mini-map button. Name the Frame, check the
+  nodes to include and choose **Group**. Nodes already selected on the
+  Canvas start checked. Click the arrow beside the Frame name to collapse
+  or expand it in your current view. To separate the nodes, select the
+  Frame name, open **Frame** again and choose **Ungroup**.
 - Try the mini-map, search and Grid, Hierarchy or Radial layout. Layout
   changes update positions on the shared Canvas.
 - Export SVG, PNG or PDF from Canvas tools. Exports include collapsed
