@@ -76,3 +76,64 @@ func TestRelationshipCodeSamples(t *testing.T) {
 		t.Fatalf("unexpected references: %+v", refs)
 	}
 }
+
+func TestReferenceCandidatesTrackBodyChangesAndPlainReplies(t *testing.T) {
+	setupDB(t)
+	if _, err := db.DB.Exec(`
+		INSERT INTO archives (id, name) VALUES ('archive', 'Inbox');
+		INSERT INTO moments (id, archive_id, content) VALUES
+			('plain_1','archive','No tokens'), ('source_1','archive','No links yet');
+		INSERT INTO chat_messages (id,content) VALUES ('message_1','Hello');
+		INSERT INTO chat_messages (id,content,reply_to_id) VALUES ('message_2','Hi','message_1');`); err != nil {
+		t.Fatal(err)
+	}
+	check := func(kind, id string, incoming, outgoing int) {
+		t.Helper()
+		result, err := RelationshipsFor(t.Context(), kind, id, true, true)
+		if err != nil || result == nil || len(result.Incoming) != incoming || len(result.Outgoing) != outgoing {
+			t.Fatalf("%s relationships: %+v, %v", id, result, err)
+		}
+	}
+	check("chat", "message_1", 1, 0)
+	check("chat", "message_2", 0, 1)
+	check("moment", "plain_1", 0, 0)
+	if _, err := db.DB.Exec(`
+		UPDATE moments SET content='[[plain_1]]' WHERE id='source_1';
+		UPDATE chat_messages SET content='::agenda::' WHERE id='message_1';`); err != nil {
+		t.Fatal(err)
+	}
+	check("moment", "plain_1", 1, 0)
+	check("moment", "source_1", 0, 1)
+	check("agenda", "all", 1, 0)
+	if _, err := db.DB.Exec(`
+		UPDATE moments SET content='Removed' WHERE id='source_1';
+		UPDATE chat_messages SET deleted_at=CURRENT_TIMESTAMP WHERE id='message_1';`); err != nil {
+		t.Fatal(err)
+	}
+	check("moment", "plain_1", 0, 0)
+	check("agenda", "all", 0, 0)
+	check("chat", "message_2", 0, 0)
+}
+
+func BenchmarkRelationships(b *testing.B) {
+	if err := db.Open(b.TempDir() + "/library.db"); err != nil {
+		b.Fatal(err)
+	}
+	b.Cleanup(func() { db.Close() })
+	if _, err := db.DB.Exec(`
+		INSERT INTO archives (id,name) VALUES ('archive','Inbox');
+		WITH RECURSIVE sequence(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM sequence WHERE i<30000)
+		INSERT INTO moments (id, archive_id, content)
+		SELECT printf('moment_%06d',i), 'archive', printf('%0760d', i) ||
+			CASE WHEN i%100=0 THEN '[[moment_000001]]' ELSE '' END FROM sequence;
+		INSERT INTO chat_messages (id,content) SELECT 'chat_' || id, substr(content, 1, 100) FROM moments;
+		UPDATE moments SET content='[[moment_000001]]' WHERE id='moment_000002';`); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		result, err := RelationshipsFor(b.Context(), "moment", "moment_000002", true, true)
+		if err != nil || result == nil || len(result.Outgoing) != 1 {
+			b.Fatalf("lookup: %+v %v", result, err)
+		}
+	}
+}

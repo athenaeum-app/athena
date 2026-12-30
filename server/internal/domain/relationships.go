@@ -33,16 +33,43 @@ func IsRelationshipKind(kind string) bool {
 	return false
 }
 
+// Restrict the two large tables before the UNION. SQLite otherwise scans
+// both tables even when resolving just one ID. The requested row and replies
+// need their own lookups because they need not contain an Embed token.
+const referenceCandidates = `
+WITH candidate_moments AS (
+    SELECT rowid FROM moments WHERE id=?4
+    UNION ALL
+    SELECT rowid FROM moments INDEXED BY idx_moments_embed_sources
+    WHERE deleted_at IS NULL AND (instr(content, '[[')>0 OR instr(content, '::')>0)
+      AND instr(content, ?5)>0
+), candidate_messages AS (
+    SELECT rowid FROM chat_messages WHERE id=?4
+    UNION ALL
+    SELECT rowid FROM chat_messages WHERE ?3='chat' AND reply_to_id=?4
+    UNION ALL
+    SELECT rowid FROM chat_messages INDEXED BY idx_chat_embed_sources
+    WHERE deleted_at IS NULL AND (instr(content, '[[')>0 OR instr(content, '::')>0)
+      AND instr(content, ?5)>0
+),`
+
+const referenceTargets = `
+WITH candidate_moments AS (
+    SELECT rowid FROM moments WHERE id IN (SELECT value FROM json_each(?3))
+), candidate_messages AS (
+    SELECT rowid FROM chat_messages WHERE id IN (SELECT value FROM json_each(?3))
+),`
+
 // Use current bodies, never version snapshots or deleted content. A Canvas
 // can supply several entry points to the same target. Its node ID matters
 // going back to the source, not when opening a Canvas embedded elsewhere.
 const referenceSources = `
-WITH sources(kind, id, title, project_id, list_id, node_id, body, direct_kind, direct_id) AS (
+sources(kind, id, title, project_id, list_id, node_id, body, direct_kind, direct_id) AS (
     SELECT 'moment', id, title, '', '', '', content, '', ''
-      FROM moments WHERE ?1 AND deleted_at IS NULL
+      FROM moments WHERE ?1 AND deleted_at IS NULL AND rowid IN candidate_moments
     UNION ALL
     SELECT 'chat', id, substr(content, 1, 100), '', '', '', content, 'chat', coalesce(reply_to_id, '')
-      FROM chat_messages WHERE ?2 AND deleted_at IS NULL
+      FROM chat_messages WHERE ?2 AND deleted_at IS NULL AND rowid IN candidate_messages
     UNION ALL
     SELECT 'project', id, title, '', '', '', overview, '', '' FROM projects
     UNION ALL
@@ -76,7 +103,7 @@ func RelationshipsFor(ctx context.Context, kind, id string, showMoments, showCha
 	}
 	// Only parse bodies that can contain the requested target. Exact token
 	// matching below discards prose, code examples and unrelated ID substrings.
-	rows, err := db.DB.QueryContext(ctx, referenceSources+`
+	rows, err := db.DB.QueryContext(ctx, referenceCandidates+referenceSources+`
 		SELECT * FROM sources
 		WHERE (kind=?3 AND id=?4) OR instr(body, ?5)>0
 		   OR (direct_kind=?3 AND direct_id=?4)
@@ -134,7 +161,7 @@ func RelationshipsFor(ctx context.Context, kind, id string, showMoments, showCha
 	if err != nil {
 		return nil, err
 	}
-	resolved, err := db.DB.QueryContext(ctx, referenceSources+`
+	resolved, err := db.DB.QueryContext(ctx, referenceTargets+referenceSources+`
 		SELECT DISTINCT kind, id, title, project_id, list_id FROM sources
 		WHERE id IN (SELECT value FROM json_each(?3))
 		ORDER BY kind, title, id`, showMoments, showChat, string(encodedIDs))
