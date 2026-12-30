@@ -1,4 +1,4 @@
-import { createSignal, createEffect, on, For, Show, Switch, Match, onMount, onCleanup, type Component, type JSX } from 'solid-js'
+import { createMemo, createSignal, createEffect, on, For, Show, Switch, Match, onMount, onCleanup, type Component, type JSX } from 'solid-js'
 import { Portal } from 'solid-js/web'
 import { createStore, produce } from 'solid-js/store'
 import { api, type Canvas, type CanvasNode, type CanvasEdge, type CanvasNodeKind, type Moment, type Project } from '../api'
@@ -13,6 +13,8 @@ import { useIsDesktop } from '../media'
 import { createLongPress } from '../longPress'
 import { MomentBody, ProjectSummary, TodoChecklist, createTodoEmbed, excerpt } from './MomentBody'
 import { CanvasThumbnail } from './CanvasThumbnail'
+import { CanvasFrames, CanvasLine, CanvasMap, CanvasTools, ConnectionEditor } from './CanvasTools'
+import { arrangeNodes, canvasStyle, connectionOf, frameOf, type Connection, type Layout } from '../canvasGeometry'
 
 // Prepend https:// when a link node's URL has no scheme, so `example.com`
 // opens externally instead of resolving as an in-app relative path.
@@ -184,6 +186,21 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     const [tool, setTool] = createSignal<'pan' | 'select'>('pan')
     const [snap, setSnap] = createSignal(false)
     const [selection, setSelection] = createSignal<string[]>([])
+    const [collapsed, setCollapsed] = createSignal(new Set<string>())
+    const [toolsOpen, setToolsOpen] = createSignal(false)
+    const [mapOpen, setMapOpen] = createSignal(false)
+    const [editingEdge, setEditingEdge] = createSignal<CanvasEdge>()
+    const [surfaceSize, setSurfaceSize] = createSignal({ width: 0, height: 0 })
+    const [arranging, setArranging] = createSignal(false)
+    const neighbours = createMemo(() => {
+        const chosen = new Set(selection())
+        const adjacent = new Set<string>()
+        for (const edge of active()?.edges ?? []) {
+            if (chosen.has(edge.from_node)) adjacent.add(edge.to_node)
+            if (chosen.has(edge.to_node)) adjacent.add(edge.from_node)
+        }
+        return adjacent
+    })
     const [marquee, setMarquee] = createSignal<{ x: number; y: number; w: number; h: number } | null>(null)
 
     // Overlays.
@@ -213,6 +230,16 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     }
 
     let surfaceRef: HTMLDivElement | undefined
+    const measureSurface = (surface: HTMLDivElement) => {
+        surfaceRef = surface
+        const observer = new ResizeObserver(([entry]) => setSurfaceSize(entry.contentRect))
+        observer.observe(surface)
+        onCleanup(() => observer.disconnect())
+    }
+    const centerAt = (x: number, y: number) => setPan({
+        x: surfaceSize().width / 2 - x * scale(),
+        y: surfaceSize().height / 2 - y * scale(),
+    })
     let fileInputRef: HTMLInputElement | undefined
     let pendingImageWorld: Point | null = null
 
@@ -250,7 +277,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                 return
             }
             const left = Math.min(...nodes.map((n) => n.x))
-            const top = Math.min(...nodes.map((n) => n.y))
+            const top = Math.min(...nodes.map((n) => n.y - (frameOf(n) ? 56 : 0)))
             const right = Math.max(...nodes.map((n) => n.x + n.w))
             const bottom = Math.max(...nodes.map((n) => n.y + n.h))
             const fit = Math.min(
@@ -271,6 +298,9 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
             const canvas = await api.getCanvas(id)
             setCanvasStore('c', { ...canvas, nodes: canvas.nodes ?? [], edges: canvas.edges ?? [] })
             setSelection(focusId && canvas.nodes?.some(node => node.id === focusId) ? [focusId] : [])
+            setCollapsed(new Set<string>())
+            setToolsOpen(false)
+            setEditingEdge(undefined)
             setShowList(false) // mobile: dismiss the drawer once a canvas is open
             frameNodes(focusId)
         } catch (err) {
@@ -367,7 +397,81 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     const nodeById = (id: string) => active()?.nodes.find((n) => n.id === id)
 
     // Nodes sorted by z-order for stacking (last = on top).
-    const sortedNodes = () => [...(active()?.nodes ?? [])].sort((a, b) => a.z_order - b.z_order)
+    const visible = (node?: CanvasNode) => !!node && (!collapsed().size || !collapsed().has(frameOf(node)?.id ?? ''))
+    const sortedNodes = () => (active()?.nodes ?? []).filter(visible).sort((a, b) => a.z_order - b.z_order)
+
+    const toggleFrame = (id: string) => {
+        const next = new Set(collapsed())
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        setCollapsed(next)
+        setSelection([])
+    }
+
+    const focusResult = (node: CanvasNode) => {
+        setToolsOpen(false)
+        const frame = frameOf(node)
+        if (frame && collapsed().has(frame.id)) toggleFrame(frame.id)
+        setSelection([node.id])
+        setScale(1)
+        centerAt(node.x + node.w / 2, node.y + node.h / 2)
+    }
+
+    const applyArrangement = async (changes: Array<{ id: string; style?: string; x?: number; y?: number }>) => {
+        const id = active()?.id
+        if (!props.canManage || !id || arranging()) return
+        setArranging(true)
+        setToolsOpen(false)
+        let failures = 0
+        try {
+            for (let index = 0; index < changes.length; index += 6) {
+                await Promise.all(changes.slice(index, index + 6).map(async ({ id: nodeID, ...patch }) => {
+                    try {
+                        await api.updateCanvasNode(nodeID, patch)
+                        if (active()?.id === id) patchNode(nodeID, patch)
+                    } catch {
+                        failures++
+                    }
+                }))
+            }
+            if (failures) ui.toast(`Could not save changes to ${failures} nodes.`, 'error')
+            if (active()?.id === id && changes.some(change => change.x !== undefined)) frameNodes()
+        } finally {
+            setArranging(false)
+        }
+    }
+
+    const groupSelection = (name: string) => {
+        // A library on a private LAN may be using plain HTTP, where
+        // crypto.randomUUID is unavailable.
+        const frame = name ? { name, id: crypto.getRandomValues(new Uint32Array(4)).join('-') } : undefined
+        const members = active()?.nodes.filter(node => selection().includes(node.id)) ?? []
+        void applyArrangement(members.map(node => ({
+            id: node.id, style: JSON.stringify({ ...canvasStyle(node), frame }),
+        })))
+    }
+
+    const layoutCanvas = async (layout: Layout) => {
+        const canvas = active()
+        if (!canvas || !props.canManage) return
+        if (!await ui.confirm({
+            title: 'Rearrange this Canvas?',
+            message: 'This will replace the positions of all nodes, including those inside collapsed frames.',
+            confirmLabel: 'Arrange',
+        }) || active()?.id !== canvas.id) return
+        await applyArrangement(arrangeNodes(canvas, layout))
+    }
+
+    const styleConnection = (edge: CanvasEdge, connection: Connection) => {
+        setEditingEdge(undefined)
+        const source = nodeById(edge.from_node)
+        if (!source || !props.canManage) return
+        const style = canvasStyle(source)
+        const existing = new Set(active()?.edges.map(item => item.id))
+        const connections = Object.fromEntries(Object.entries(style.connections ?? {}).filter(([id]) => existing.has(id)))
+        connections[edge.id] = connection
+        void applyArrangement([{ id: source.id, style: JSON.stringify({ ...style, connections }) }])
+    }
 
     const closeMenus = () => {
         setContextMenu(null)
@@ -486,7 +590,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
             const w = toWorld(e.clientX, e.clientY)
             const box = rectFrom(drag.startWX, drag.startWY, w.x, w.y)
             setMarquee(box)
-            setSelection((active()?.nodes ?? []).filter((n) => intersects(box, n)).map((n) => n.id))
+            setSelection((active()?.nodes ?? []).filter((n) => visible(n) && intersects(box, n)).map((n) => n.id))
         } else if (drag.kind === 'connect') {
             setConnectCursor(toWorld(e.clientX, e.clientY))
         }
@@ -926,6 +1030,8 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     // --- keyboard ---
 
     const onKeyDown = (e: KeyboardEvent) => {
+        if (toolsOpen() || editingEdge()) return
+        if (e.defaultPrevented || referencePicker() || conversion()) return
         if (e.key === 'Escape') {
             // The pickers and the guide are dialogs and answer Escape for
             // themselves. What is left is board state with no layer of its
@@ -1090,7 +1196,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                     {/* Toolbar: top-left on desktop; a bottom, horizontally
                                         scrollable bar on mobile so all tools stay reachable. */}
                                     <Show when={props.canManage}>
-                                        <div class="bg-element-matte border-element-accent absolute left-3 top-3 z-10 flex items-center gap-1 rounded-lg border p-1 shadow-lg max-lg:left-2 max-lg:right-2 max-lg:top-auto max-lg:bottom-3 max-lg:overflow-x-auto">
+                                        <div class="bg-element-matte border-element-accent absolute left-3 top-3 z-10 flex items-center gap-1 overflow-x-auto rounded-lg border p-1 shadow-lg max-lg:left-2 max-lg:right-2 max-lg:top-auto max-lg:bottom-3 lg:max-w-[calc(100%-14rem)]">
                                             <ToolButton icon="notes" label="Add text" onClick={() => addText()} />
                                             <ToolButton icon="sticky_note_2" label="Add sticky note" onClick={() => addSticky()} />
                                             <ToolButton icon="crop_square" label="Add shape" onClick={() => addShape()} />
@@ -1131,6 +1237,10 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
 
                                     {/* Top-right: zoom + help */}
                                     <div class="absolute right-3 top-3 z-10 flex items-center gap-2">
+                                        <div class="bg-element-matte border-element-accent flex rounded-lg border">
+                                            <ToolButton icon="map" label="Mini-map" active={mapOpen()} onClick={() => setMapOpen(value => !value)} />
+                                            <ToolButton icon={arranging() ? 'hourglass_empty' : 'tune'} label="Canvas tools" onClick={() => !arranging() && setToolsOpen(true)} />
+                                        </div>
                                         <div class="bg-element-matte border-element-accent text-sub rounded-lg border px-2 py-1 text-xs font-mono">
                                             {Math.round(scale() * 100)}%
                                         </div>
@@ -1144,8 +1254,26 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                     </div>
 
                                     {/* Pan/zoom surface */}
+                                    <Show when={toolsOpen()}>
+                                        <CanvasTools canvas={canvas()} canManage={props.canManage} selection={selection()} onClose={() => setToolsOpen(false)}
+                                            onFocus={focusResult} onFrame={groupSelection} onLayout={layoutCanvas} />
+                                    </Show>
+                                    <Show when={mapOpen()}>
+                                        <CanvasMap canvas={canvas()} onCenter={centerAt} viewport={{
+                                            x: -pan().x / scale(), y: -pan().y / scale(),
+                                            w: surfaceSize().width / scale(), h: surfaceSize().height / scale(),
+                                        }} />
+                                    </Show>
+                                    <Show when={editingEdge()}>{edge =>
+                                        <Show when={nodeById(edge().from_node)}>{source =>
+                                            <ConnectionEditor connection={connectionOf(source(), edge().id)}
+                                                onClose={() => setEditingEdge(undefined)}
+                                                onSave={value => styleConnection(edge(), value)}
+                                                onRemove={() => { void removeEdge(edge()); setEditingEdge(undefined) }} />
+                                        }</Show>
+                                    }</Show>
                                     <div
-                                        ref={surfaceRef}
+                                        ref={measureSurface}
                                         data-testid="canvas-surface"
                                         class="bg-element h-full w-full touch-none overflow-hidden"
                                         classList={{ 'cursor-grab': tool() === 'pan', 'cursor-crosshair': tool() === 'select' }}
@@ -1188,6 +1316,8 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                             }}
                                         >
                                             {/* Edges (below nodes) */}
+                                            <CanvasFrames nodes={canvas().nodes} collapsed={collapsed()} onToggle={toggleFrame}
+                                                onSelect={ids => { setCollapsed(new Set<string>()); setSelection(ids) }} />
                                             <svg
                                                 class="pointer-events-none absolute left-0 top-0 overflow-visible"
                                                 style={{ width: '1px', height: '1px' }}
@@ -1202,46 +1332,18 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                                         markerHeight="7"
                                                         orient="auto-start-reverse"
                                                     >
-                                                        <path d="M 0 0 L 10 5 L 0 10 z" fill="currentColor" class="text-sub" />
+                                                        <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" class="text-sub" />
                                                     </marker>
                                                 </defs>
                                                 <For each={canvas().edges}>
-                                                    {(edge) => {
-                                                        const from = () => nodeById(edge.from_node)
-                                                        const to = () => nodeById(edge.to_node)
-                                                        const x1 = () => { const f = from(); return f ? f.x + f.w / 2 : 0 }
-                                                        const y1 = () => { const f = from(); return f ? f.y + f.h / 2 : 0 }
-                                                        const x2 = () => { const t = to(); return t ? t.x + t.w / 2 : 0 }
-                                                        const y2 = () => { const t = to(); return t ? t.y + t.h / 2 : 0 }
+                                                    {edge => {
+                                                        const source = () => nodeById(edge.from_node)
+                                                        const destination = () => nodeById(edge.to_node)
                                                         return (
-                                                            <Show when={from() && to()}>
-                                                                <g>
-                                                                    <line
-                                                                        x1={x1()}
-                                                                        y1={y1()}
-                                                                        x2={x2()}
-                                                                        y2={y2()}
-                                                                        class="text-sub"
-                                                                        stroke="currentColor"
-                                                                        stroke-width="2"
-                                                                        marker-end="url(#canvas-arrow)"
-                                                                    />
-                                                                    <Show when={props.canManage}>
-                                                                        <line
-                                                                            x1={x1()}
-                                                                            y1={y1()}
-                                                                            x2={x2()}
-                                                                            y2={y2()}
-                                                                            stroke="transparent"
-                                                                            stroke-width="14"
-                                                                            style={{ 'pointer-events': 'stroke', cursor: 'pointer' }}
-                                                                            onPointerDown={(e) => e.stopPropagation()}
-                                                                            onClick={() => removeEdge(edge)}
-                                                                        >
-                                                                            <title>Click to remove connector</title>
-                                                                        </line>
-                                                                    </Show>
-                                                                </g>
+                                                            <Show when={visible(source()) && visible(destination())}>
+                                                                <CanvasLine id={edge.id} from={source()!} to={destination()!}
+                                                                    highlighted={selection().includes(edge.from_node) || selection().includes(edge.to_node)}
+                                                                    onEdit={props.canManage ? () => !arranging() && setEditingEdge(edge) : undefined} />
                                                             </Show>
                                                         )
                                                     }}
@@ -1267,6 +1369,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                                         node={node}
                                                         canManage={props.canManage}
                                                         selected={selection().includes(node.id)}
+                                                        connected={neighbours().has(node.id)}
                                                         editing={editingId() === node.id}
                                                         pendingConnect={!!pendingConnect()}
                                                         onSelect={(additive) => {
@@ -1452,6 +1555,7 @@ interface NodeViewProps {
     node: CanvasNode
     canManage: boolean
     selected: boolean
+    connected: boolean
     editing: boolean
     pendingConnect: boolean
     onSelect: (additive: boolean) => void
@@ -1660,6 +1764,7 @@ const NodeView: Component<NodeViewProps> = (props) => {
                 'rounded-lg border shadow-lg': !isShape() && !isPlainText(),
                 'rounded-lg': isPlainText(),
                 'ring-2 ring-highlight-strongest': props.selected,
+                'outline-2 outline-dashed outline-offset-4 outline-highlight-strongest': props.connected && !props.selected,
                 'border-highlight-strongest': props.selected && !isShape() && !isPlainText(),
                 'border-element-accent': !props.selected && !isShape() && !isPlainText(),
                 'bg-element-matte': !bg() && !isShape() && !isPlainText(),
