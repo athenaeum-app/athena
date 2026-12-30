@@ -16,6 +16,11 @@ const assetCleanupNotes = [
 // Keep notes short and conversational. Readers want to know what they can
 // do and what changed for them. Leave technical details in the commit history.
 export const RELEASE_NOTES: Record<string, string[]> = {
+    '2.40.0': [
+        'Rename Tags everywhere, filter across your whole library, and use Select to edit Tags on multiple Moments with Undo.',
+        'Open a Moment with the expand button, follow Connections, or send a selection to Canvas. Group nodes in Frames, preview connection edits and export your Canvas.',
+        'The Feed loads faster and Chat shows outgoing messages immediately. Settings > Server marks Experimental unavailable when it has nothing new to try.',
+    ],
     '2.39.1': [
         'Admins on servers with channel controls enabled can now switch between Stable and Experimental in Settings > Server. Switching keeps your library. You can also roll back the software or restore a saved recovery point.',
         'Changing a Moment’s Archive now moves it when you save.',
