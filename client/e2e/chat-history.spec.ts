@@ -26,7 +26,15 @@ for (const phone of [false, true]) {
         test('jump beyond 1,000 messages, read forward and return to the latest', async ({ page }) => {
             await signIn(page)
             const requests: string[] = []
-            await page.route('**/api/v1/previews*', route => route.fulfill({ json: { title: 'Post' } }))
+            // The title adds a line and a gap above the target. If that lands
+            // between the jump and the first measurement we can sample the
+            // shifted row just before the resize observer corrects it.
+            let showTitle!: () => void
+            const metadata = new Promise<void>(resolve => { showTitle = resolve })
+            await page.route('**/api/v1/previews*', async route => {
+                await metadata
+                await route.fulfill({ json: { title: 'History preview title' } })
+            })
             await page.route('https://platform.twitter.com/**', route => route.fulfill({
                 contentType: 'text/html', body: '<p>Post</p>',
             }))
@@ -54,6 +62,9 @@ for (const phone of [false, true]) {
             await expect(scroll.getByText('History entry 100', { exact: true })).toBeInViewport()
             const target = scroll.locator('[data-message-id="msg-100"]')
             const position = (await target.boundingBox())!.y
+            showTitle()
+            await expect(scroll.getByText('History preview title', { exact: true })).toBeAttached()
+            await expect.poll(async () => (await target.boundingBox())!.y).toBeCloseTo(position, 0)
             await scroll.locator('iframe').evaluate(element => { element.style.height = '180px' })
             await expect.poll(async () => (await target.boundingBox())!.y).toBeCloseTo(position, 0)
             expect(requests).toEqual(['msg-2851'])
