@@ -32,6 +32,24 @@ async function seed(page: Page, suffix: string) {
 test.describe('Dragging Tags in the Feed', () => {
     test.use({ viewport: { width: 1440, height: 900 } })
 
+    test('expand opens the reader from list and grid without entering the editor', async ({ page }) => {
+        const { ids } = await seed(page, 'expand')
+        const card = page.locator(`[data-moment-id="${ids[2]}"]`).first()
+        for (const grid of [false, true]) {
+            if (grid) await page.getByTitle('Switch to grid view').click()
+            const expand = card.getByRole('button', { name: 'Expand Moment' })
+            await expect(expand).toBeVisible()
+            const bounds = (await card.boundingBox())!
+            const button = (await expand.boundingBox())!
+            expect(button.y - bounds.y).toBeLessThan(22)
+            expect(bounds.x + bounds.width - button.x - button.width).toBeLessThan(22)
+            await expand.click()
+            await expect(page.getByRole('heading', { level: 1, name: 'Gatherexpand 2' })).toBeVisible()
+            await expect(page.getByRole('heading', { name: 'Edit Moment' })).toHaveCount(0)
+            await page.getByRole('group', { name: 'Moment actions' }).getByTitle('Close').click()
+        }
+    })
+
     test('drop onto a selection and gather all search results in a new Canvas', async ({ page }) => {
         const { ids, tagName, memberships } = await seed(page, 'drop')
         const card = (index: number) => page.locator(`[data-moment-id="${ids[index]}"]`).first()

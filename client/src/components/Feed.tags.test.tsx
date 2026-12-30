@@ -27,6 +27,8 @@ window.matchMedia = ((q: string) => ({
 
 function setup(withHandler = true, currentTags = () => tags) {
     const onToggleTag = vi.fn()
+    const onOpenMoment = vi.fn()
+    const onEditMoment = vi.fn()
     render(() => (
         <UIProvider>
             <Feed
@@ -42,11 +44,12 @@ function setup(withHandler = true, currentTags = () => tags) {
                 filters={{ ...EMPTY_FEED_FILTERS }}
                 onChangeFilters={() => {}}
                 canPin={false}
-                canEditMoment={() => false}
+                canEditMoment={() => true}
                 canDeleteMoment={() => false}
                 onSearch={() => {}}
                 onCreateMoment={() => {}}
-                onEditMoment={() => {}}
+                onEditMoment={onEditMoment}
+                onOpenMoment={onOpenMoment}
                 onDeleteMoment={() => {}}
                 onTogglePin={() => {}}
                 onLoadMore={() => {}}
@@ -56,13 +59,25 @@ function setup(withHandler = true, currentTags = () => tags) {
             />
         </UIProvider>
     ))
-    return { onToggleTag }
+    return { onToggleTag, onOpenMoment, onEditMoment }
 }
 
-describe('Feed tag chips', () => {
+describe('Feed Moment actions', () => {
     beforeEach(() => resetPrefs())
 
     for (const view of ['list', 'grid'] as const) {
+        it(`opens the reader without entering the editor in ${view} view`, async () => {
+            setPref('feedView', view)
+            const { onOpenMoment, onEditMoment } = setup()
+            await userEvent.click(screen.getByRole('button', { name: 'Expand Moment' }))
+            expect(onOpenMoment).toHaveBeenCalledWith(moment.id)
+            expect(onEditMoment).not.toHaveBeenCalled()
+            await userEvent.click(view === 'grid' ? screen.getByText(moment.title) : screen.getByRole('button', { name: 'Edit Moment' }))
+            expect(onEditMoment).toHaveBeenCalledWith(moment)
+            await userEvent.click(screen.getByRole('button', { name: 'Select Moments' }))
+            expect(screen.queryByRole('button', { name: 'Expand Moment' })).toBeNull()
+        })
+
         it(`updates late, renamed and deleted Tags on an unchanged ${view} Moment`, async () => {
             setPref('feedView', view)
             const [current, setCurrent] = createSignal<Tag[]>([])

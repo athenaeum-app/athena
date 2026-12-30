@@ -314,6 +314,14 @@ export const Feed: Component<FeedProps> = (props) => {
         )
     }
 
+    const iconButton = 'material-symbols-outlined inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full hover:bg-element-matte'
+    const ExpandMoment: Component<{ moment: Moment }> = entry => (
+        <Show when={props.onOpenMoment}>
+            <button type="button" aria-label="Expand Moment" title="Expand Moment"
+                class={iconButton} onClick={() => props.onOpenMoment?.(entry.moment.id)}>open_in_full</button>
+        </Show>
+    )
+
     // A single moment card, shared by the pinned section, the main feed, and
     // (compact) the mobile swiper, whose cards are narrower than the full
     // feed width, so the default text-4xl/break-all title wraps mid-word.
@@ -329,8 +337,8 @@ export const Feed: Component<FeedProps> = (props) => {
             classList={{ 'border-highlight bg-element-accent/40': !!p.pinned, 'ring-2 ring-highlight-strongest': selection.highlighted(p.moment.id) }}
         >
             <div class="flex flex-col flex-wrap gap-2">
-                <div class="flex justify-between">
-                    <div class="flex w-full flex-col gap-2">
+                <div class="flex flex-wrap justify-between gap-1">
+                    <div class="flex min-w-0 flex-1 flex-col gap-2 break-words">
                         <Show when={archiveName(p.moment)}>
                             <span class="text-highlight-strong text-[10px] font-bold uppercase tracking-widest">
                                 [ {archiveName(p.moment)} ]
@@ -353,15 +361,15 @@ export const Feed: Component<FeedProps> = (props) => {
                             </Show>
                         </div>
                     </div>
-                    <div class="flex items-start gap-2">
+                    <div class="ml-auto flex shrink-0 items-center self-start">
                         <Show when={canSendToCanvas()}>
                             <button type="button" title="Add to Canvas" aria-label="Add to Canvas"
-                                class="material-symbols-outlined text-icon hover:text-highlight-strongest text-lg cursor-pointer"
+                                class={iconButton}
                                 onClick={() => selection.send([p.moment])}>dashboard</button>
                         </Show>
                         <Show when={props.canPin}>
-                            <i
-                                class="material-symbols-outlined text-icon hover:text-highlight-strongest text-lg transition-colors hover:cursor-pointer"
+                            <button type="button" aria-label={p.moment.pinned ? 'Unpin' : 'Pin'}
+                                class={iconButton}
                                 classList={{ 'text-highlight-strongest': p.moment.pinned }}
                                 title={p.moment.pinned ? 'Unpin' : 'Pin'}
                                 onClick={(e) => {
@@ -370,11 +378,11 @@ export const Feed: Component<FeedProps> = (props) => {
                                 }}
                             >
                                 push_pin
-                            </i>
+                            </button>
                         </Show>
                         <Show when={props.canEditMoment(p.moment)}>
                             <button type="button" aria-label="Edit Moment" title="Edit Moment"
-                                class="material-symbols-outlined text-lg text-icon hover:text-icon-hover transition-colors hover:cursor-pointer"
+                                class={iconButton}
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     props.onEditMoment(p.moment)
@@ -383,13 +391,14 @@ export const Feed: Component<FeedProps> = (props) => {
                         </Show>
                         <Show when={props.canDeleteMoment(p.moment)}>
                             <button type="button" aria-label="Delete Moment" title="Delete Moment"
-                                class="material-symbols-outlined text-lg text-icon hover:text-danger transition-colors hover:cursor-pointer"
+                                class={iconButton}
                                 onClick={(e) => {
                                     e.stopPropagation()
                                     confirmDelete(p.moment)
                                 }}
                             >delete</button>
                         </Show>
+                        <ExpandMoment moment={p.moment} />
                     </div>
                 </div>
                 <span
@@ -437,11 +446,20 @@ export const Feed: Component<FeedProps> = (props) => {
 
     // Compact card for the grid view: archive, date, title, tags only.
     const MomentGridCard: Component<{ moment: Moment }> = (p) => (
+        <div class="relative min-w-0" data-moment-id={p.moment.id} {...selection.dropHandlers(p.moment)}>
+            <GridContent moment={p.moment} />
+            <Show when={!selection.active()}>
+                <div class="absolute right-1 top-1"><ExpandMoment moment={p.moment} /></div>
+            </Show>
+        </div>
+    )
+
+    // The reader and editor triggers must be siblings, since nesting one
+    // button inside the other would make keyboard activation ambiguous.
+    const GridContent: Component<{ moment: Moment }> = (p) => (
         <button
             type="button"
-            data-moment-id={p.moment.id}
             aria-pressed={selection.active() ? selection.selected().has(p.moment.id) : undefined}
-            {...selection.dropHandlers(p.moment)}
             // Editing is the grid card's primary action, but a reader who
             // cannot edit this moment gets the reader instead of a form the
             // server would reject on save.
@@ -450,7 +468,7 @@ export const Feed: Component<FeedProps> = (props) => {
                 else if (props.canEditMoment(p.moment)) props.onEditMoment(p.moment)
                 else props.onOpenMoment?.(p.moment.id)
             }}
-            class="group hover:bg-element-accent border-element-accent flex w-full flex-col gap-2 rounded border p-3 text-left transition-all cursor-pointer"
+            class="group hover:bg-element-accent border-element-accent flex h-full w-full flex-col gap-2 rounded border p-3 text-left transition-all cursor-pointer"
             classList={{
                 'border-highlight bg-element-accent/40': p.moment.pinned || selection.selected().has(p.moment.id),
                 'ring-2 ring-highlight-strongest': selection.highlighted(p.moment.id),
@@ -460,7 +478,7 @@ export const Feed: Component<FeedProps> = (props) => {
             {/* w-full: Chromium 130 (Electron 33) does not stretch a column-flex
                 <button>'s children, so truncate/line-clamp have nothing finite to
                 clip against unless the width is explicit. */}
-            <div class="flex w-full min-w-0 items-center justify-between gap-2">
+            <div class="flex w-full min-w-0 items-center justify-between gap-2" classList={{ 'pr-7': !selection.active() }}>
                 <Show when={selection.active()}>
                     <span class="material-symbols-outlined text-highlight-strongest" aria-hidden="true">
                         {selection.selected().has(p.moment.id) ? 'check_box' : 'check_box_outline_blank'}
