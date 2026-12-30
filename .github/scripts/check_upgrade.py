@@ -74,6 +74,8 @@ def exercise(stable, candidate, directory):
         request(moment_path, {"archive_id": destination["id"]}, "PATCH")
         canvas = request("canvases", {"title": "Experimental"})
         canvas_path = "canvases/" + canvas["id"]
+        # The older server must preserve even the kinds it cannot create.
+        request(canvas_path + "/nodes", {"kind": "moment-ref", "content": moment["id"]})
         request(canvas_path + "/nodes", {"kind": "agenda-ref", "content": "all"})
 
     # Older clients may not understand a new node, but editing other content
@@ -89,7 +91,9 @@ def exercise(stable, candidate, directory):
         assert updated["archive_id"] == destination["id"]
         canvas = request(canvas_path)
         assert canvas["title"] == "Still here"
-        assert [(node["kind"], node["content"]) for node in canvas["nodes"]] == [("agenda-ref", "all")]
+        assert sorted((node["kind"], node["content"]) for node in canvas["nodes"]) == [
+            ("agenda-ref", "all"), ("moment-ref", moment["id"]),
+        ]
         request("backups/" + backup["name"] + "/restore", {})
 
     with running(stable, directory) as request:
