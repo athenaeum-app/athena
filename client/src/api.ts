@@ -362,6 +362,14 @@ export const api = {
     updateCanvas: (id: string, title: string) =>
         request<Canvas>(`/api/v1/canvases/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
     deleteCanvas: (id: string) => request(`/api/v1/canvases/${id}`, { method: 'DELETE' }),
+    listDeletedCanvases: (backup?: string) =>
+        request<DeletedCanvas[]>(`/api/v1/canvases/recovery${backup ? '?backup=' + encodeURIComponent(backup) : ''}`),
+    previewDeletedCanvas: (source: CanvasRecoverySource) => {
+        const query = 'backup' in source ? 'backup=' + encodeURIComponent(source.backup) : 'audit_id=' + source.audit_id
+        return request<Canvas>(`/api/v1/canvases/recovery/${encodeURIComponent(source.id)}?${query}`)
+    },
+    restoreCanvas: (source: CanvasRecoverySource) =>
+        request<Canvas>('/api/v1/canvases/recover', { method: 'POST', body: JSON.stringify(source) }),
     createCanvasNode: (canvasId: string, body: Partial<CanvasNode> & { kind: string }) =>
         request<CanvasNode>(`/api/v1/canvases/${canvasId}/nodes`, { method: 'POST', body: JSON.stringify(body) }),
     updateCanvasNode: (
@@ -729,6 +737,18 @@ export interface CanvasEdge {
     to_node: string
     created_at: string
 }
+
+export interface DeletedCanvas {
+    id: string
+    title: string
+    node_count: number
+    edge_count: number
+    updated_at: string
+    deleted_at?: string
+    audit_id?: number
+}
+
+export type CanvasRecoverySource = { id: string; audit_id: number } | { id: string; backup: string }
 
 export interface Canvas {
     id: string

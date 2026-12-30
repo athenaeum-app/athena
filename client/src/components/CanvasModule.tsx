@@ -13,6 +13,7 @@ import { useIsDesktop } from '../media'
 import { createLongPress } from '../longPress'
 import { MomentBody, ProjectSummary, TodoChecklist, createTodoEmbed, excerpt } from './MomentBody'
 import { CanvasThumbnail } from './CanvasThumbnail'
+import { CanvasRecovery } from './CanvasRecovery'
 import { CanvasFrames, CanvasLine, CanvasMap, CanvasTools, ConnectionEditor, FrameEditor } from './CanvasTools'
 import { arrangeNodes, canvasStyle, connectionOf, frameOf, type Connection, type Layout } from '../canvasGeometry'
 
@@ -38,6 +39,7 @@ const canvasRefCache = new Map<string, Canvas>()
 interface CanvasModuleProps {
     onClose: () => void
     canManage: boolean
+    canManageBackups?: boolean
     canCreateMoment?: boolean
     canManageTodos?: boolean
     onOpenMoment?: (id: string) => void
@@ -169,6 +171,8 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     // slide-in drawer, and the toolbar drops to the bottom (§ mobile canvas).
     const isDesktop = useIsDesktop()
     const [showList, setShowList] = createSignal(false)
+    const [recoveryOpen, setRecoveryOpen] = createSignal(false)
+    const canRecover = () => props.canManage && props.canManageBackups
     const [canvases, setCanvases] = createSignal<Canvas[]>([])
     // The active canvas lives in a fine-grained store so node mutations patch
     // fields *in place* rather than swapping the node object. That stops <For>
@@ -371,7 +375,8 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     const removeCanvas = async (canvas: Canvas) => {
         const ok = await ui.confirm({
             title: 'Delete canvas?',
-            message: `"${canvas.title}" and all of its nodes will be permanently removed.`,
+            message: `"${canvas.title}" and all of its nodes will be removed from the library.` +
+                (canRecover() ? ' If you need it again, check Recently deleted.' : ''),
             confirmLabel: 'Delete',
             danger: true,
         })
@@ -1047,7 +1052,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     // --- keyboard ---
 
     const onKeyDown = (e: KeyboardEvent) => {
-        if (toolsOpen() || editingEdge() || frameOpen()) return
+        if (toolsOpen() || editingEdge() || frameOpen() || recoveryOpen()) return
         if (e.defaultPrevented || referencePicker() || conversion()) return
         if (e.key === 'Escape') {
             // The pickers and the guide are dialogs and answer Escape for
@@ -1118,6 +1123,13 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                 </button>
                             </Show>
                         </div>
+                        <Show when={canRecover()}>
+                            <button type="button" onClick={() => setRecoveryOpen(true)}
+                                class="text-sub hover:text-main hover:bg-element-accent mx-2 mb-2 flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-left text-sm">
+                                <span aria-hidden="true" class="material-symbols-outlined text-base">restore_from_trash</span>
+                                Recently deleted
+                            </button>
+                        </Show>
                         <div class="flex-1 overflow-y-auto px-2 pb-2 space-y-1">
                             <Show when={!loading()} fallback={<p class="text-sub px-2 text-sm">Loading…</p>}>
                                 <Show
@@ -1197,6 +1209,17 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                             </Show>
                         </div>
                     </div>
+
+                    <Show when={recoveryOpen() && canRecover()}>
+                        <CanvasRecovery onClose={() => setRecoveryOpen(false)}
+                            onRestored={canvas => {
+                                setRecoveryOpen(false)
+                                canvasRefCache.set(canvas.id, canvas)
+                                void loadCanvases()
+                                void openCanvas(canvas.id)
+                                ui.toast('Canvas restored.', 'success')
+                            }} />
+                    </Show>
 
                     {/* Main area */}
                     <div class="relative flex-1 overflow-hidden">

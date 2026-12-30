@@ -1328,6 +1328,7 @@ export const App: Component = () => {
                 <CanvasModule
                     onClose={closeCanvas}
                     canManage={canManageCanvas()}
+                    canManageBackups={hasPermission(perms(), 23)}
                     canCreateMoment={canCreateMoment()}
                     canManageTodos={canManageTodos()}
                     initialCanvasId={requestedCanvasId()}
