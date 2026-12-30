@@ -5,6 +5,7 @@ import { LinkPreviewList } from './LinkPreview'
 import { Modal } from './Modal'
 import { ConnectionsButton } from './CanvasActions'
 import { contrastingTextColor } from '../tagColors'
+import { createMomentTags } from '../tagFacets'
 import { useUI } from '../ui'
 import { prefs } from '../prefs'
 
@@ -43,6 +44,7 @@ export const FocusedMomentModal: Component<{
     onToggleTag?: (id: string) => void
 }> = (props) => {
     const ui = useUI()
+    const momentTags = createMomentTags(() => props.tags)
     const [moment, setMoment] = createSignal<Moment | null>(null)
     const [failed, setFailed] = createSignal(false)
 
@@ -190,10 +192,8 @@ export const FocusedMomentModal: Component<{
 
                                     <Show when={(m().tag_ids || []).length > 0}>
                                         <div class="border-element-accent mt-2 flex flex-wrap gap-1.5 border-t pt-3">
-                                            <For each={m().tag_ids || []}>
-                                                {(tagId) => {
-                                                    const tag = props.tags.find((t) => t.id === tagId)
-                                                    if (!tag) return null
+                                            <For each={momentTags(m().tag_ids)}>
+                                                {(tag) => {
                                                     return (
                                                         <span
                                                             {...tagFilterAttrs(tag.id)}

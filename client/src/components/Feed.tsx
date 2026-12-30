@@ -11,6 +11,7 @@ import { MomentSwiper } from './MomentSwiper'
 import { useUI } from '../ui'
 import { prefs, setPref } from '../prefs'
 import { contrastingTextColor } from '../tagColors'
+import { createMomentTags } from '../tagFacets'
 import { useIsDesktop } from '../media'
 
 // Server-side feed filters (v2.2). Date bounds are the raw <input type="date">
@@ -175,6 +176,7 @@ export const Feed: Component<FeedProps> = (props) => {
         props.onChangeFilters({ ...props.filters, ...patch })
     const clearFilters = () => props.onChangeFilters({ ...EMPTY_FEED_FILTERS })
 
+    const momentTags = createMomentTags(() => props.tags)
     const tagFilterable = () => prefs().clickableMomentTags && !!props.onToggleTag
 
     // Attributes that turn a tag chip into a filter control. Kept off the class
@@ -234,28 +236,82 @@ export const Feed: Component<FeedProps> = (props) => {
         if (ok) props.onDeleteMoment(moment.id)
     }
 
-    // Resolve a [[uuid]] reference to a moment title from what's loaded.
-    const resolveRef = (id: string): string | undefined =>
-        [...props.pinnedMoments, ...props.moments].find((m) => m.id === id)?.title || undefined
+    // A page can contain many references. Index loaded titles once per
+    // change rather than allocating and scanning both lists for each one.
+    const titles = createMemo(() => {
+        const result = new Map(props.moments.map(moment => [moment.id, moment.title]))
+        for (const moment of props.pinnedMoments) result.set(moment.id, moment.title)
+        return result
+    })
+    const resolveRef = (id: string) => titles().get(id) || undefined
 
     // Mobile's card swiper has no separate pinned section. Pinned moments
     // just lead the single sequence (skipped while searching, same as the
     // desktop pinned section, so search results aren't reordered by it).
-    const mobileMoments = () => (props.searchQuery ? props.moments : [...props.pinnedMoments, ...props.moments])
+    const mobileMoments = createMemo(() => props.searchQuery ? props.moments : [...props.pinnedMoments, ...props.moments])
     const selection = createMomentSelection(props, mobileMoments)
 
-    // Resolve a moment's archive name for the card label.
-    const archiveName = (m: Moment): string | undefined => props.archives.find((a) => a.id === m.archive_id)?.name
+    const archiveNames = createMemo(() => new Map(props.archives.map(archive => [archive.id, archive.name])))
+    const archiveName = (moment: Moment) => archiveNames().get(moment.archive_id)
 
-    const formatDate = (ts: string) => {
-        return new Intl.DateTimeFormat(navigator.language, {
-            year: 'numeric',
-            month: 'long',
-            day: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true,
-        }).format(new Date(ts))
+    const dateFormatter = new Intl.DateTimeFormat(navigator.language, {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+    })
+    const formatDate = (timestamp: string) => dateFormatter.format(new Date(timestamp))
+
+    // Keep the source text searchable until a body approaches the scroll
+    // window. Once mounted it stays mounted to preserve player state, scroll
+    // position and keyboard focus when the reader returns.
+    let feed: HTMLDivElement | undefined
+    let bodyObserver: IntersectionObserver | undefined
+    const pendingBodies = new WeakMap<Element, () => void>()
+    onCleanup(() => bodyObserver?.disconnect())
+    const FeedBody: Component<{ content: string }> = (body) => {
+        const [ready, setReady] = createSignal(typeof IntersectionObserver === 'undefined')
+        let element: HTMLDivElement | undefined
+        onMount(() => {
+            if (!element || ready()) return
+            const target = element
+            // The Feed scrolls inside a column. A viewport root would clip
+            // the preload margin at the edge of that column.
+            bodyObserver ??= new IntersectionObserver(entries => {
+                for (const entry of entries) {
+                    if (entry.isIntersecting) pendingBodies.get(entry.target)?.()
+                }
+            }, { root: feed?.parentElement, rootMargin: '650px 0px' })
+            const stop = () => {
+                bodyObserver?.unobserve(target)
+                pendingBodies.delete(target)
+            }
+            pendingBodies.set(target, () => {
+                stop()
+                setReady(true)
+            })
+            bodyObserver.observe(target)
+            onCleanup(stop)
+        })
+        return (
+            <div ref={element} class="flex w-full flex-col gap-2" style={{ 'content-visibility': 'auto', 'contain-intrinsic-height': 'auto 96px' }}>
+                <Show when={ready()} fallback={<div class="text-sub text-sm whitespace-pre-wrap break-words">{body.content}</div>}>
+                    <MomentBody
+                        content={body.content}
+                        class="text-sub text-sm"
+                        resolveRef={resolveRef}
+                        onOpenMoment={props.onOpenMoment}
+                        onOpenTodo={props.onOpenTodo}
+                        onOpenCanvas={props.onOpenCanvas}
+                        onOpenProject={props.onOpenProject}
+                        onOpenDoc={props.onOpenDoc}
+                    />
+                    <LinkPreviewList content={body.content} />
+                </Show>
+            </div>
+        )
     }
 
     // A single moment card, shared by the pinned section, the main feed, and
@@ -345,26 +401,14 @@ export const Feed: Component<FeedProps> = (props) => {
             </div>
 
             <Show when={p.moment.content}>
-                <MomentBody
-                    content={p.moment.content}
-                    class="text-sub text-sm"
-                    resolveRef={resolveRef}
-                    onOpenMoment={props.onOpenMoment}
-                    onOpenTodo={props.onOpenTodo}
-                    onOpenCanvas={props.onOpenCanvas}
-                    onOpenProject={props.onOpenProject}
-                    onOpenDoc={props.onOpenDoc}
-                />
-                <LinkPreviewList content={p.moment.content} />
+                <FeedBody content={p.moment.content} />
             </Show>
 
             <Show when={(p.moment.tag_ids || []).length > 0}>
                 <Line class="bg-element-accent h-1 w-full" />
                 <div class="flex flex-wrap items-center gap-1 text-wrap">
-                    <For each={p.moment.tag_ids || []}>
-                        {(tagId) => {
-                            const tag = props.tags.find((t) => t.id === tagId)
-                            if (!tag) return null
+                    <For each={momentTags(p.moment.tag_ids)}>
+                        {(tag) => {
                             const highlighted = () =>
                                 prefs().highlightSelectedTags &&
                                 props.selectedTagIds.includes(tag.id)
@@ -433,10 +477,8 @@ export const Feed: Component<FeedProps> = (props) => {
             <span class="text-main w-full min-w-0 text-lg font-black break-words line-clamp-2">{p.moment.title || 'Untitled'}</span>
             <Show when={(p.moment.tag_ids || []).length > 0}>
                 <div class="mt-auto flex w-full min-w-0 flex-wrap gap-1">
-                    <For each={p.moment.tag_ids || []}>
-                        {(tagId) => {
-                            const tag = props.tags.find((t) => t.id === tagId)
-                            if (!tag) return null
+                    <For each={momentTags(p.moment.tag_ids)}>
+                        {(tag) => {
                             return (
                                 <span
                                     {...(selection.active() ? {} : tagFilterAttrs(tag.id))}
@@ -493,10 +535,8 @@ export const Feed: Component<FeedProps> = (props) => {
             </Show>
             <Show when={(p.moment.tag_ids || []).length > 0}>
                 <div class="mt-1 flex flex-wrap gap-1">
-                    <For each={p.moment.tag_ids || []}>
-                        {(tagId) => {
-                            const tag = props.tags.find((t) => t.id === tagId)
-                            if (!tag) return null
+                    <For each={momentTags(p.moment.tag_ids)}>
+                        {(tag) => {
                             return (
                                 <span class="rounded-lg px-2 py-1 text-[10px] font-black uppercase tracking-wide" style={{ 'background-color': tag.color, color: contrastingTextColor(tag.color) }}>
                                     #{tag.name}
@@ -525,6 +565,7 @@ export const Feed: Component<FeedProps> = (props) => {
 
     return (
         <div
+            ref={feed}
             class="bg-element pt flex w-full items-center justify-center gap-2 rounded-xl p-2 lg:p-4"
             classList={{ 'h-full min-h-0': !isDesktop() }}
         >

@@ -34,6 +34,15 @@ for (const touch of [false, true]) {
                 await page.getByLabel('Name', { exact: true }).fill(name + '-renamed')
                 await page.getByRole('button', { name: 'Save', exact: true }).click()
                 await expect(page.getByRole('button', { name: '#' + name + '-renamed', exact: true }).first()).toBeVisible()
+                // The filter and the Moment render from different collections.
+                // A successful PATCH used to update only the filter chip.
+                await expect(page.getByText('#' + name, { exact: true })).toHaveCount(0)
+                if (touch) {
+                    await page.keyboard.press('Escape')
+                    await expect(page.getByText('#' + name + '-renamed', { exact: true }).first()).toBeVisible()
+                } else {
+                    await expect(page.getByTestId('moment-card').getByText('#' + name + '-renamed', { exact: true })).toHaveCount(2)
+                }
                 for (const id of moments) {
                     const moment = await (await request.get('/api/v1/moments/' + id)).json()
                     expect(moment.tag_ids).toEqual([tag.id])

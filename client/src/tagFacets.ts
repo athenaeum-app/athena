@@ -1,4 +1,13 @@
 import type { Tag } from './api'
+import { createMemo } from 'solid-js'
+
+// Solid keeps each row of a For by identity. Resolve inside its reactive
+// collection so a Tag arriving or changing can refresh a stationary Moment.
+export function createMomentTags(tags: () => Tag[]) {
+    const byId = createMemo(() => new Map(tags().map((tag) => [tag.id, tag])))
+    return (ids: string[] | null | undefined) =>
+        (ids ?? []).map((id) => byId().get(id)).filter((tag): tag is Tag => tag !== undefined)
+}
 
 // Shared rule for the three tag-filter surfaces (the desktop TagBar, the mobile
 // filter sheet, and the Menu column's Tags widget). They all drive the same
