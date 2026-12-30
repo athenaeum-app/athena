@@ -109,14 +109,13 @@ export const FocusedMomentModal: Component<{
     return (
         <Modal onClose={props.onClose} layer="reader" scrim="heavy" class="animate-fade-in p-4 backdrop-blur-md">
             <div class="bg-element-matte border-element-accent relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border shadow-2xl">
-                {/* Actions, pinned top-right over the content. */}
-                <div class="absolute right-3 top-3 z-10 flex items-center gap-1">
+                <div role="group" aria-label="Moment actions" class="flex shrink-0 items-center justify-end gap-1 px-3 pt-3">
                     <Show when={moment()}>{entry => <ConnectionsButton kind="moment" id={entry().id} title={entry().title} />}</Show>
                     <Show when={props.canPin && props.onTogglePin && moment()}>
                         <button
                             onClick={() => props.onTogglePin!(moment()!, !moment()!.pinned)}
                             title={moment()!.pinned ? 'Unpin' : 'Pin'}
-                            class="bg-element/70 hover:text-main rounded-full p-2 backdrop-blur transition-colors hover:cursor-pointer"
+                            class="inline-flex size-8 items-center justify-center rounded-full hover:bg-element-accent cursor-pointer"
                             classList={{ 'text-highlight-strongest': moment()!.pinned, 'text-sub': !moment()!.pinned }}
                         >
                             <span class="material-symbols-outlined text-lg">push_pin</span>
@@ -126,7 +125,7 @@ export const FocusedMomentModal: Component<{
                         <button
                             onClick={() => props.onEdit(moment()!)}
                             title="Edit this moment"
-                            class="bg-element/70 text-sub hover:text-main rounded-full p-2 backdrop-blur transition-colors hover:cursor-pointer"
+                            class="inline-flex size-8 items-center justify-center rounded-full hover:bg-element-accent cursor-pointer"
                         >
                             <span class="material-symbols-outlined text-lg">edit</span>
                         </button>
@@ -135,7 +134,7 @@ export const FocusedMomentModal: Component<{
                         <button
                             onClick={confirmDelete}
                             title="Delete this moment"
-                            class="bg-element/70 text-sub hover:text-danger rounded-full p-2 backdrop-blur transition-colors hover:cursor-pointer"
+                            class="inline-flex size-8 items-center justify-center rounded-full hover:bg-danger/10 cursor-pointer"
                         >
                             <span class="material-symbols-outlined text-lg">delete</span>
                         </button>
@@ -143,13 +142,13 @@ export const FocusedMomentModal: Component<{
                     <button
                         onClick={props.onClose}
                         title="Close"
-                        class="bg-element/70 text-sub hover:text-main rounded-full p-2 backdrop-blur transition-colors hover:cursor-pointer"
+                        class="inline-flex size-8 items-center justify-center rounded-full hover:bg-element-accent cursor-pointer"
                     >
                         <span class="material-symbols-outlined text-lg">close</span>
                     </button>
                 </div>
 
-                <div class="overflow-y-auto px-4 py-8 sm:px-8">
+                <div class="overflow-y-auto px-4 pt-2 pb-8 sm:px-8">
                     <Show
                         when={!failed()}
                         fallback={
@@ -163,9 +162,9 @@ export const FocusedMomentModal: Component<{
                             {(m) => (
                                 <div class="flex flex-col gap-3">
                                     <Show when={archiveName()}>
-                                        <span class="text-highlight-strong pr-36 text-[10px] font-bold uppercase tracking-widest break-words">[ {archiveName()} ]</span>
+                                        <span class="text-highlight-strong text-[10px] font-bold uppercase tracking-widest break-words">[ {archiveName()} ]</span>
                                     </Show>
-                                    <span class="text-sub text-sm font-semibold tracking-wider" classList={{ 'pr-36': !archiveName() }}>{formatDate(m().timestamp)}</span>
+                                    <span class="text-sub text-sm font-semibold tracking-wider">{formatDate(m().timestamp)}</span>
                                     <Show when={m().pinned}>
                                         <span class="text-highlight-strongest flex items-center gap-1 text-xs font-bold uppercase tracking-wide">
                                             <span class="material-symbols-outlined text-sm">push_pin</span>

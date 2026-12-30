@@ -4,12 +4,13 @@ import { canSendToCanvas, collect, collectionBody, entityKey, extendGraph, setCa
 import { getRelationships, type RelatedEntity, type Relationships } from '../relationships'
 import { Modal } from './Modal'
 
-const action = 'bg-element-accent text-main hover:text-highlight rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-50'
-const primary = 'bg-highlight text-element-matte rounded-lg px-3 py-2 text-sm font-bold disabled:opacity-50'
+const button = 'rounded-lg px-3 py-2 text-sm font-bold transition-colors enabled:cursor-pointer disabled:cursor-not-allowed disabled:opacity-50'
+const action = button + ' bg-element-accent text-main enabled:hover:bg-element-lighter'
+const primary = button + ' bg-main text-element-matte enabled:hover:opacity-90'
 
 export const ConnectionsButton: Component<RelatedEntity> = props => (
     <button type="button" title="Connections and Canvas" aria-label={'Connections for ' + props.title}
-        class="text-sub hover:text-highlight flex shrink-0 items-center justify-center rounded-full p-1.5"
+        class="text-sub hover:bg-element-accent inline-flex size-8 shrink-0 cursor-pointer items-center justify-center self-center rounded-full"
         onPointerDown={event => event.stopPropagation()}
         onClick={event => {
             event.stopPropagation()
@@ -113,7 +114,7 @@ export const CanvasActions: Component<{ action: CanvasAction; navigate: (entity:
                                     <h3 class="text-sub py-2 text-xs font-bold uppercase tracking-widest">{direction === 'incoming' ? 'Referenced in' : 'References'}</h3>
                                     <For each={relations()[direction]} fallback={<Show when={!busy() && !error()}><p class="text-sub text-sm">None yet</p></Show>}>{entity => (
                                         <button class="hover:bg-element-accent flex w-full items-center gap-3 rounded-lg p-2 text-left" onClick={() => props.navigate(entity)}>
-                                            <span class="text-highlight text-xs uppercase">{entity.kind}</span>
+                                            <span class="text-highlight-strongest text-xs uppercase">{entity.kind}</span>
                                             <span class="truncate">{entity.title}</span>
                                             <span class="material-symbols-outlined text-sub ml-auto text-base">arrow_forward</span>
                                         </button>
@@ -143,8 +144,8 @@ export const CanvasActions: Component<{ action: CanvasAction; navigate: (entity:
                         </Match>
                         <Match when={mode() === 'collect'}>
                             <p class="text-sub text-sm">{items().length === 1 ? root.title : items().length + ' references'}</p>
-                            <div class="flex gap-2">
-                                <input class="bg-element min-w-0 flex-1 rounded-lg px-3 py-2" aria-label="New Canvas name" value={title()} onInput={event => setTitle(event.currentTarget.value)} />
+                            <div class="flex flex-col gap-2 sm:flex-row">
+                                <input class="bg-element min-w-0 flex-1 rounded-lg border border-element-accent px-3 py-2" aria-label="New Canvas name" placeholder="New Canvas name" value={title()} onInput={event => setTitle(event.currentTarget.value)} />
                                 <button class={primary} disabled={busy() || !title().trim()} onClick={() => save()}>New Canvas</button>
                             </div>
                             <Show when={canvases().length > 0}>
