@@ -29,6 +29,13 @@ jobs:
     environment: stable
     steps:
       - uses: actions/checkout@v7
+      - name: Refuse publication without a configured Stable reviewer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/environments/stable" |
+            jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length > 0))' ||
+            { echo "::error::Configure required reviewers for the stable environment before publishing."; exit 1; }
       - name: Require an exact version tag at the approved master revision
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
