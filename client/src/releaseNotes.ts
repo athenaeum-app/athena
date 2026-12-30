@@ -16,6 +16,10 @@ const assetCleanupNotes = [
 // Keep notes short and conversational. Readers want to know what they can
 // do and what changed for them. Leave technical details in the commit history.
 export const RELEASE_NOTES: Record<string, string[]> = {
+    '2.39.1': [
+        'Admins on servers with channel controls enabled can now switch between Stable and Experimental in Settings > Server. Switching keeps your library. You can also roll back the software or restore a saved recovery point.',
+        'Changing a Moment’s Archive now moves it when you save.',
+    ],
     '2.39.0': [
         'Catch up on Reddit, Reels, and TikTok right in Athena. Link previews got their thumbnails and details back, too.',
         'Chat keeps your spot as you scroll. Jump back to any message, then tap Jump to latest when you’re done.',
