@@ -79,7 +79,9 @@ test.describe('video previews', () => {
             .toEqual(['VIDEO', 'HR', 'P', 'HR', 'VIDEO'])
 
         // Opening one carries both, in the order they appear in the moment.
-        await card.getByRole('button', { name: 'Expand' }).first().click()
+        const expandVideos = card.getByTitle('View full screen', { exact: true })
+        await expect(expandVideos).toHaveCount(2)
+        await expandVideos.first().click()
         const lightbox = page.locator('video').last()
         await expect(lightbox).toBeVisible()
         await expect(page.getByText('first.mov').first()).toBeVisible()
@@ -110,7 +112,7 @@ test.describe('video previews', () => {
         await expect(card).toBeVisible()
         await expect(card.getByRole('link', { name: 'Download' }).first()).toBeVisible()
         await expect(card.locator('video')).toHaveCount(0)
-        await expect(card.getByRole('button', { name: 'Expand' })).toHaveCount(0)
+        await expect(card.getByTitle('View full screen', { exact: true })).toHaveCount(0)
     })
 })
 
