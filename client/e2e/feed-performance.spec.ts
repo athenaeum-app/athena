@@ -3,9 +3,9 @@ import { expect, test, type Page } from '@playwright/test'
 async function openLongFeed(page: Page) {
     const { needs_setup } = await (await page.request.get('/api/v1/setup')).json()
     const auth = await page.request.post(needs_setup ? '/api/v1/auth/register' : '/api/v1/auth/login', {
-        data: { username: 'owner', password: 'password123', invite_id: '', stay_logged_in: true },
+        data: { username: 'owner', password: 'password123', ...(needs_setup ? { invite_id: '' } : {}), stay_logged_in: true },
     })
-    expect(auth.ok()).toBeTruthy()
+    expect(auth.ok(), await auth.text()).toBeTruthy()
     const moments = Array.from({ length: 100 }, (_, index) => ({
         id: `long-${index}`,
         timestamp: new Date(2026, 1, 1, 0, 0, 100 - index).toISOString(),
