@@ -119,6 +119,12 @@ joined by edges. Unlike a Moment it has no linear structure. See
 [ADR-0013](adr/0013-server-synced-embeddable-modules.md).
 _Avoid_: board, whiteboard, corkboard, diagram.
 
+**Canvas recovery**:
+An administrator can bring back one missing Canvas from a deletion record
+or a server backup. The Canvas, its nodes and its connections keep their
+original IDs. References still point to the current library. Restoring a
+Canvas does not restore deleted reference targets or upload files.
+
 **Text node**:
 A Canvas node whose content is written and rendered the way a Moment's body is:
 markdown, images and Embeds, capped at 4000 characters. A new one takes a

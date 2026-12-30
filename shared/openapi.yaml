@@ -44,6 +44,57 @@ components:
         status:
           type: string
 
+    RecoverableCanvas:
+      type: object
+      required: [id, title, node_count, edge_count, updated_at]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        node_count: { type: integer, minimum: 0 }
+        edge_count: { type: integer, minimum: 0 }
+        updated_at: { type: string, format: date-time }
+        deleted_at: { type: string, format: date-time }
+        audit_id: { type: integer, minimum: 1 }
+
+    Canvas:
+      type: object
+      required: [id, title, created_at, updated_at, nodes, edges]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        author_id: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        nodes:
+          type: array
+          items:
+            type: object
+            required: [id, canvas_id, kind, x, y, w, h, z_order, content, created_at, updated_at]
+            properties:
+              id: { type: string }
+              canvas_id: { type: string }
+              kind: { type: string }
+              x: { type: number }
+              y: { type: number }
+              w: { type: number }
+              h: { type: number }
+              z_order: { type: integer }
+              content: { type: string }
+              style: { type: string }
+              created_at: { type: string, format: date-time }
+              updated_at: { type: string, format: date-time }
+        edges:
+          type: array
+          items:
+            type: object
+            required: [id, canvas_id, from_node, to_node, created_at]
+            properties:
+              id: { type: string }
+              canvas_id: { type: string }
+              from_node: { type: string }
+              to_node: { type: string }
+              created_at: { type: string, format: date-time }
+
     # --- Auth / Users ---
 
     User:
@@ -2039,6 +2090,89 @@ paths:
           $ref: '#/components/responses/InternalServerError'
 
   # --- Settings ---
+
+  /canvases/recovery:
+    get:
+      summary: List missing Canvases in the deletion history or one backup
+      description: Requires MANAGE_CANVAS and MANAGE_BACKUPS. Omit backup to use retained deletion records.
+      security:
+        - cookieAuth: []
+      parameters:
+        - in: query
+          name: backup
+          description: A filename from the server backup list.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Available Canvas summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/RecoverableCanvas' }
+        '400': { description: Invalid source }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Insufficient permissions }
+        '404': { description: Backup unavailable }
+
+  /canvases/recovery/{id}:
+    get:
+      summary: Preview a single saved Canvas without changing the library
+      description: Requires MANAGE_CANVAS and MANAGE_BACKUPS. Supply exactly one of audit_id or backup.
+      security:
+        - cookieAuth: []
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string } }
+        - { in: query, name: audit_id, schema: { type: integer, minimum: 1 } }
+        - { in: query, name: backup, schema: { type: string } }
+      responses:
+        '200':
+          description: Saved Canvas with nodes and connections
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Canvas' }
+        '400': { description: Invalid source }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Insufficient permissions }
+        '404': { description: Source or Canvas unavailable }
+        '422': { description: Incomplete Canvas snapshot }
+
+  /canvases/recover:
+    post:
+      summary: Restore a missing Canvas with its original IDs
+      description: |
+        Requires MANAGE_CANVAS and MANAGE_BACKUPS. Restores only the Canvas,
+        its nodes and connections. Live records are never replaced. Referenced
+        items and uploaded files are not copied from the backup.
+      security:
+        - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [id]
+              properties:
+                id: { type: string, minLength: 1 }
+                audit_id: { type: integer, minimum: 1 }
+                backup: { type: string, minLength: 1 }
+              oneOf:
+                - required: [audit_id]
+                - required: [backup]
+      responses:
+        '201':
+          description: Restored Canvas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Canvas' }
+        '400': { description: Invalid source }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Insufficient permissions }
+        '404': { description: Source or Canvas unavailable }
+        '409': { description: An identifier is already in use }
+        '422': { description: Incomplete Canvas snapshot }
 
   /settings/channel:
     get:
