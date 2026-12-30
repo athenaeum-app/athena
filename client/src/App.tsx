@@ -1,4 +1,5 @@
-import { createSignal, For, Show, onMount, onCleanup, createEffect, Switch, Match, type Component } from 'solid-js'
+import { batch, createMemo, createSignal, For, Show, onMount, onCleanup, createEffect, Switch, Match, type Component } from 'solid-js'
+import { feedChanges, reconcileMoments } from './feedUpdates'
 import { useNavigate } from '@solidjs/router'
 import { useQuery } from '@tanstack/solid-query'
 import { queryClient, qk } from './query'
@@ -136,8 +137,8 @@ export const App: Component = () => {
     // null while the first response is outstanding, which the tag surfaces read
     // as "no answer yet, show everything". Hiding on a missing answer would
     // blank the tag bar on every cold load and every filter change.
-    const availableTagIds = (): Set<string> | null =>
-        facetsQuery.data ? new Set(Object.keys(facetsQuery.data.counts)) : null
+    const availableTagIds = createMemo(() =>
+        facetsQuery.data ? new Set(Object.keys(facetsQuery.data.counts)) : null)
 
     // Whole-library tag pairings, for the composer's suggestion order. Takes no
     // parameters, unlike the facets above: which tags belong together is a fact
@@ -331,50 +332,58 @@ export const App: Component = () => {
             })
     })
 
+    let displayedFilters = ''
+    let refreshing = false
     const loadMoments = async (reset = false) => {
         // Infinite scroll can fire onLoadMore repeatedly; ignore appends while
         // one is in flight or when the server has nothing more to give.
-        if (!reset && (loadingMore() || loadingMoments() || !hasMore())) return
-        if (reset) setLoadingMoments(true)
-        else setLoadingMore(true)
+        if (!reset && (loadingMore() || refreshing || !hasMore())) return
+        const filters = facetParams()
+        const key = JSON.stringify(filters)
+        const retain = reset && displayedFilters === key
+        if (reset) {
+            refreshing = true
+            setLoadingMoments(!retain)
+        } else setLoadingMore(true)
         // Generation token: every reset (archive/search/filter change) bumps it,
         // so a slow in-flight append can't splice stale, wrong-filter moments
         // onto a list that has since been reset.
         const gen = reset ? ++loadGeneration : loadGeneration
         try {
-            const params: Parameters<typeof api.listMoments>[0] = {
-                ...facetParams(),
-                limit: MOMENTS_PAGE_SIZE,
-                order: 'recent',
-            }
-            if (!reset && cursor()) {
-                params.cursor_ts = cursor()!.ts
-                params.cursor_id = cursor()!.id
-            }
-            // Guard against a null/empty body so an empty library never
-            // crashes the feed on `.length`.
-            const result = (await api.listMoments(params)) ?? []
-            // A newer reset superseded this request while it was in flight;
-            // drop its results so we don't corrupt the current list/cursor.
-            if (gen !== loadGeneration) return
-            if (reset) {
-                setMoments(result)
-                setCursor(null)
-            } else {
-                setMoments((prev) => [...prev, ...result])
-            }
-            setHasMore(result.length === MOMENTS_PAGE_SIZE)
-            if (result.length > 0) {
-                const last = result[result.length - 1]
-                setCursor({ ts: last.timestamp, id: last.id })
-            }
+            // A background refresh should keep the reader's loaded pages
+            // and scroll position. The server caps a single request at 500.
+            const target = retain ? Math.max(MOMENTS_PAGE_SIZE, moments().length) : MOMENTS_PAGE_SIZE
+            const result: Moment[] = []
+            let next = reset ? null : cursor()
+            let more = false
+            do {
+                const limit = Math.min(500, target - result.length)
+                const page: Moment[] = (await api.listMoments({
+                    ...filters, limit, order: 'recent', cursor_ts: next?.ts, cursor_id: next?.id,
+                })) ?? []
+                if (gen !== loadGeneration) return
+                result.push(...page)
+                const last: Moment | undefined = page.at(-1)
+                more = page.length === limit
+                if (!last) break
+                next = { ts: last.timestamp, id: last.id }
+            } while (more && result.length < target)
+            displayedFilters = key
+            batch(() => {
+                setMoments(previous => reset ? reconcileMoments(previous, result) : [...previous, ...result])
+                setCursor(next)
+                setHasMore(more)
+            })
         } catch (err) {
             console.error('Failed to load moments:', err)
         } finally {
             if (reset) {
                 // Only the latest reset owns the initial-load spinner; a
                 // superseded one clearing it would flicker the newer load.
-                if (gen === loadGeneration) setLoadingMoments(false)
+                if (gen === loadGeneration) {
+                    refreshing = false
+                    setLoadingMoments(false)
+                }
             } else {
                 // Appends are single-in-flight, so this call always owns it.
                 setLoadingMore(false)
@@ -382,9 +391,12 @@ export const App: Component = () => {
         }
     }
 
+    let pinGeneration = 0
     const loadPinned = async () => {
+        const generation = ++pinGeneration
         try {
-            setPinnedMoments((await api.listPinnedMoments()) ?? [])
+            const pins = (await api.listPinnedMoments()) ?? []
+            if (generation === pinGeneration) setPinnedMoments(previous => reconcileMoments(previous, pins))
         } catch {
             /* pinned section is best-effort */
         }
@@ -424,75 +436,42 @@ export const App: Component = () => {
         await loadPinned()
     }
 
-    // Delta sync polling
+    // Serialize polls, including manual retries, so an older response cannot
+    // replace a newer batch or move the event cursor backwards.
+    let polling = false
     const pollEvents = async () => {
+        if (polling) return
+        polling = true
         try {
             const data = await api.getEvents(libraryVersion)
-            // Before the empty-batch return below, or a quiet library would
-            // never clear the banner.
             pollAnswered()
             if (data.events.length === 0) return
-            libraryVersion = data.current_version
-
-            let permissionsChanged = false
-            let directoryChanged = false
-            for (const event of data.events) {
-                if (event.type === 'MOMENT_CREATED' || event.type === 'MOMENT_UPDATED') {
-                    const moment = JSON.parse(event.payload!) as Moment
-                    setMoments((prev) => {
-                        const idx = prev.findIndex((m) => m.id === moment.id)
-                        if (idx >= 0) {
-                            const copy = [...prev]
-                            copy[idx] = moment
-                            return copy
-                        }
-                        return [moment, ...prev]
-                    })
-                    // A pinned moment is rendered from pinnedMoments, not from
-                    // the list above (filteredMoments drops it), so patching
-                    // only `moments` leaves the visible card on its old
-                    // content. A newly created moment is never pinned, which
-                    // makes this a no-op for MOMENT_CREATED.
-                    setPinnedMoments((prev) => prev.map((m) => (m.id === moment.id ? moment : m)))
-                } else if (event.type === 'MOMENT_TAGS_CHANGED') {
-                    loadMoments(true)
-                    loadPinned()
-                    refetchTags()
-                } else if (event.type === 'MOMENT_PINNED') {
-                    const moment = JSON.parse(event.payload!) as Moment
-                    setMoments((prev) => prev.map((m) => (m.id === moment.id ? moment : m)))
-                    loadPinned()
-                } else if (event.type === 'MOMENT_DELETED') {
-                    setMoments((prev) => prev.filter((m) => m.id !== event.target_id))
-                    setPinnedMoments((prev) => prev.filter((m) => m.id !== event.target_id))
-                } else if (event.type === 'ARCHIVE_CREATED' || event.type === 'ARCHIVE_UPDATED' || event.type === 'ARCHIVE_DELETED') {
-                    refetchArchives()
-                } else if (event.type === 'TAG_CREATED' || event.type === 'TAG_UPDATED' || event.type === 'TAG_DELETED') {
-                    refetchTags()
-                } else if (
-                    event.type === 'ROLE_CREATED' ||
-                    event.type === 'ROLE_UPDATED' ||
-                    event.type === 'ROLE_DELETED' ||
-                    event.type === 'USER_ROLES_UPDATED'
-                ) {
-                    // Permissions are baked into the /users/me response the
-                    // session was loaded with, so a role edit used to sit
-                    // invisible until the client was thrown away and rebuilt
-                    // (swapping libraries and back). Re-read them here so a
-                    // permission change lands within one poll instead.
-                    // Deferred: a batch can hold several role events, and
-                    // re-reading once at the end is the same result.
-                    permissionsChanged = true
-                } else if (event.type === 'USER_UPDATED') {
-                    // Someone renamed themselves. The directory is fetched once
-                    // and memoized, so without this every surface that resolves
-                    // an author id (chat, the roster, the audit log) would
-                    // keep showing the old name for the life of the session.
-                    directoryChanged = true
+            // The endpoint reports the current library version even if the
+            // returned page was truncated. Reconcile against the current
+            // server snapshot before advancing over any missing events.
+            const gap = data.events.at(-1)?.library_version !== data.current_version
+            const changes = feedChanges(data.events)
+            const removedSelection = selectedTagIds().some(id => changes.removedTags.has(id))
+            const filtered = Object.keys(facetParams()).length > 0
+            const reload = gap || changes.reload || removedSelection || (changes.hasRows && (filtered || refreshing || loadingMore()))
+            batch(() => {
+                if (removedSelection) setSelectedTagIds(ids => ids.filter(id => !changes.removedTags.has(id)))
+                if (changes.removedArchives.has(selectedArchive() ?? '')) setSelectedArchive(null)
+                if (!gap) {
+                    if (!reload) setMoments(previous => changes.patch(previous))
+                    if (!changes.pins) setPinnedMoments(previous => changes.patch(previous, true))
                 }
+            })
+            if (gap || changes.permissions) {
+                await onPermissionsChanged()
+            } else {
+                if (changes.archives) refetchArchives()
+                if (changes.tags || changes.hasRows || changes.reload) refetchTags()
+                if (reload) void loadMoments(true)
+                if (changes.pins) void loadPinned()
             }
-            if (permissionsChanged) await onPermissionsChanged()
-            if (directoryChanged) await loadUsers(true)
+            if (gap || changes.directory) await loadUsers(true)
+            libraryVersion = data.current_version
         } catch (err) {
             // An HTTP error (a 401 included) is the server *answering*, which
             // for reachability purposes is a success; the poll itself still
@@ -503,6 +482,8 @@ export const App: Component = () => {
             } else if (++pollFailures >= POLL_FAILURE_THRESHOLD) {
                 setConnectionLost(true)
             }
+        } finally {
+            polling = false
         }
     }
 
@@ -740,10 +721,9 @@ export const App: Component = () => {
         }
     }
 
-    // Filter moments by selected tags (client-side, since server doesn't
-    // support tag filtering yet). Pinned moments render in their own section,
-    // so exclude them from the main list to avoid showing them twice.
-    const filteredMoments = () => {
+    // Guard against mismatches while new server filters or sync events
+    // settle. Pinned Moments render separately outside of search.
+    const filteredMoments = createMemo(() => {
         const pinnedIds = new Set(pinnedMoments().map((m) => m.id))
         const selected = selectedTagIds()
         return moments().filter((m) => {
@@ -752,7 +732,7 @@ export const App: Component = () => {
             const tagIds = m.tag_ids || []
             return selected.every((id) => tagIds.includes(id))
         })
-    }
+    })
 
     // Per-archive theme: when the selected archive has an assigned user
     // theme, expose its colours as inline CSS variables scoped to the feed
@@ -767,14 +747,14 @@ export const App: Component = () => {
     }
 
     // Apply the same tag filter to pinned moments so filtering is consistent.
-    const filteredPinned = () => {
+    const filteredPinned = createMemo(() => {
         const selected = selectedTagIds()
         if (selected.length === 0) return pinnedMoments()
         return pinnedMoments().filter((m) => {
             const tagIds = m.tag_ids || []
             return selected.every((id) => tagIds.includes(id))
         })
-    }
+    })
 
     // Reusable panel/feed fragments, shared by the Standard and Focus layouts.
     const archivesInner = () => (
