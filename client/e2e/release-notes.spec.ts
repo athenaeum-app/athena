@@ -19,7 +19,7 @@ async function signIn(page: Page): Promise<void> {
 
 async function runningVersion(page: Page): Promise<string> {
     const heading = (await page.locator('header h1').first().textContent()) ?? ''
-    const match = heading.match(/v(\d+\.\d+\.\d+)/)
+    const match = heading.match(/v(\d+\.\d+\.\d+(?:-exp\.\d+\.\d+)?)/)
     if (!match) throw new Error(`no version in header: ${heading}`)
     return match[1]
 }

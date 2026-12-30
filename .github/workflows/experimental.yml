@@ -1,0 +1,44 @@
+name: Experimental
+
+on:
+  push:
+    branches: [experimental]
+
+concurrency:
+  group: experimental-channel
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      channel: experimental
+
+  experimental:
+    name: Publish Experimental server
+    needs: checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/experimental' && github.repository == 'athenaeum-app/athena'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: athena-image
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the image tested by CI
+        run: |
+          docker load -i athena.tar
+          image=ghcr.io/athenaeum-app/athena
+          for tag in "experimental-$GITHUB_SHA" experimental; do
+            docker tag athena:candidate "$image:$tag"
+            docker push "$image:$tag"
+          done

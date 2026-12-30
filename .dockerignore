@@ -1,4 +1,7 @@
 .git
+.dev
+.go-cache
+client/debug.log
 .athena-recovery
 channel-control
 data

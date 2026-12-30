@@ -5,8 +5,8 @@ test it, and the things that are easy to get wrong here.
 
 ## Commands
 
-Run these from the repository root. CI runs all of them and will reject a pull
-request if any fail.
+Run these from the repository root. CI checks the builds, tests, style,
+upgrade, recovery and browser scenarios.
 
 ```bash
 npm install          # installs client/ and electron/ dependencies too
@@ -120,14 +120,23 @@ session is its own commit; it closes nothing.
 **4. Push in batches.** One push at the end, or every five or so tasks,
 whichever keeps a red CI from sitting on top of unrelated finished work.
 
-**5. Release anything that reaches a user.** A change to `client/` or `server/`
-gets a version bump and a tag. `docs:`, `chore:` and repository plumbing do not.
-Bump `package.json` in the root, `client/` and `electron/` together (the version
-sync in CI checks all three), commit as the bare version number, tag `vX.Y.Z`,
-and push the tag. Verify the release un-drafted and CI is green before saying it
-shipped.
+**5. Respect the release channels.** Keep unreleased work on a feature branch.
+Pushing to `experimental` publishes a server image to subscribed libraries
+after CI passes. Use it only for work approved for testing. Never push a
+version tag for an Experimental build. Preserve compatibility with the
+published Stable server, including content created on Experimental. Add
+upgrade and rollback coverage when changing what gets stored.
 
-**6. Write the patch notes before tagging, not after.** If the release changes
+**6. Require explicit approval for Stable.** Get the owner's go-ahead for the
+tested changes before promoting them to `master`. Green CI alone is never
+approval. A Stable change to `client/` or `server/` gets a version bump and a
+tag. `docs:`, `chore:` and repository plumbing do not. After approval of any
+patch notes, bump `package.json` in the root, `client/` and `electron/` together,
+commit as the bare version number, tag that master revision `vX.Y.Z`, and
+push the tag. Verify CI, the server image and the public release before
+saying it shipped. See [Release process](docs/release-process.md).
+
+**7. Write the patch notes before tagging.** If the release changes
 anything a user would notice, add an entry for the new version to
 [`client/src/releaseNotes.ts`](client/src/releaseNotes.ts) and get the wording
 approved before the bump commit. The client shows that entry once, on the update

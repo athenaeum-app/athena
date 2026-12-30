@@ -4,11 +4,19 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
+    branches: [master, experimental]
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        required: true
+
+permissions:
+  contents: read
 
 # Cancel superseded runs on the same ref (e.g. new push to a PR).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -104,3 +112,99 @@ jobs:
 
       - name: Test
         run: go test ./...
+
+  integration:
+    name: Upgrade, recovery and browser tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - name: Check independent recovery
+        run: python3 -m unittest discover -s ops -p 'test_*.py'
+
+      - name: Stamp the candidate client and server together
+        working-directory: client
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          case "$CHANNEL" in
+            experimental)
+              version="$(node -p 'require("./package.json").version')-exp.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+              npm version --no-git-tag-version "$version"
+              echo "ATHENA_VERSION=v$version" >> "$GITHUB_ENV"
+              ;;
+            stable) echo "ATHENA_VERSION=$GITHUB_REF_NAME" >> "$GITHUB_ENV" ;;
+            '') echo "ATHENA_VERSION=dev" >> "$GITHUB_ENV" ;;
+            *) exit 1 ;;
+          esac
+
+      # Extract the real embedded PWA and server together. A source-only Go
+      # build can pass with an empty client or a stale generated bundle.
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          tags: athena:candidate
+          build-args: |
+            ATHENA_VERSION=${{ env.ATHENA_VERSION }}
+            ATHENA_RELEASE_CHANNEL=${{ inputs.channel || 'stable' }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ env.ATHENA_VERSION }}
+          load: true
+          cache-from: type=gha,scope=integration
+          cache-to: type=gha,scope=integration,mode=max
+      - name: Verify upgrade, rollback and restore against published Stable
+        run: |
+          stable=ghcr.io/athenaeum-app/athena:latest
+          docker pull "$stable"
+          format='{{index .Config.Labels "org.athenaeum.rollback-format"}}'
+          previous=$(docker image inspect --format "$format" "$stable")
+          candidate=$(docker image inspect --format "$format" athena:candidate)
+          # The last pre-channel Stable has no format label.
+          if [[ "$candidate" != "${previous:-1}" ]]; then
+            echo "::error::Rollback format changed. Resolve compatibility before publishing."
+            exit 1
+          fi
+          for image in "$stable" athena:candidate; do
+            container=$(docker create "$image")
+            docker cp "$container:/app/athena-server" "$RUNNER_TEMP/${image##*:}"
+            docker rm "$container"
+          done
+          python3 .github/scripts/check_upgrade.py "$RUNNER_TEMP/latest" "$RUNNER_TEMP/candidate"
+      - name: Install browser
+        working-directory: client
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Run desktop and touch scenarios
+        working-directory: client
+        env:
+          E2E_SERVER_BIN: ${{ runner.temp }}/candidate
+        run: |
+          # Setup only runs against a fresh library. The media capture
+          # harnesses regenerate documentation and require their own seed.
+          for spec in e2e/*.spec.ts; do
+            case "$spec" in
+              e2e/screenshots.spec.ts|e2e/demos.spec.ts) continue ;;
+            esac
+            npm run e2e -- "$spec"
+          done
+      - name: Save tested image for publication
+        if: inputs.channel != ''
+        run: docker save athena:candidate -o "$RUNNER_TEMP/athena.tar"
+      - uses: actions/upload-artifact@v4
+        if: inputs.channel != ''
+        with:
+          name: athena-image
+          path: ${{ runner.temp }}/athena.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7

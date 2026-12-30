@@ -3,7 +3,10 @@ name: Release
 # Triggered by pushing a version tag, e.g. `git tag v2.0.1 && git push origin v2.0.1`.
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
 
 # One run per tag. v2.18.5 was delivered twice for a single tag push and the
 # two runs raced: each made its own draft (see the create step below), so the
@@ -14,71 +17,55 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      channel: stable
+
+  promotion:
+    name: Approve Stable release
+    needs: checks
+    runs-on: ubuntu-latest
+    environment: stable
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require an exact version tag at the approved master revision
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$(git ls-remote origin refs/heads/master | cut -f1)"
+          for manifest in package.json client/package.json electron/package.json; do
+            test "v$(jq -r .version "$manifest")" = "$GITHUB_REF_NAME"
+          done
+
   docker:
     name: Build & push server image
+    needs: promotion
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: docker/setup-buildx-action@v3
-
-      # The in-app version (the "Athena v2.0.0" title) is baked in at build
-      # time from client/package.json, via __APP_VERSION__ in
-      # client/vite.config.ts -- not from the tag or from ATHENA_VERSION
-      # below, which only reaches the Go binary. Nothing was syncing it, so
-      # every release since 2.0.0 shipped a client still calling itself
-      # 2.0.0. Same fix as the electron job's, and it has to happen before
-      # the build below, which builds the client from this checkout.
-      #
-      # --allow-same-version because the release convention here is a "2.3.0"
-      # bump commit followed by the matching tag, which leaves this file
-      # already correct. Without the flag npm treats that as "Version not
-      # changed" and exits 1, failing the release for doing the right thing.
-      - name: Sync client version to tag
-        shell: bash
-        working-directory: client
-        run: npm version --no-git-tag-version --allow-same-version "${GITHUB_REF_NAME#v}"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v3
+      - uses: actions/download-artifact@v4
+        with:
+          name: athena-image
+      - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Derive image tags
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/athenaeum-app/athena
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
-
-      # server/Dockerfile is multi-stage: it builds the client and embeds it
-      # into the Go binary, so this single image is the deployable artifact
-      # for both client and server. Context is the repo root.
-      - name: Build & push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          file: server/Dockerfile
-          push: true
-          # Stamps the tag into the binary so the running server can report it
-          # (Settings -> About). Without this every release says "dev".
-          build-args: |
-            ATHENA_VERSION=${{ github.ref_name }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Publish the image tested by CI
+        run: |
+          docker load -i athena.tar
+          image=ghcr.io/athenaeum-app/athena
+          version="${GITHUB_REF_NAME#v}"
+          for tag in "$version" "${version%.*}" latest; do
+            docker tag athena:candidate "$image:$tag"
+            docker push "$image:$tag"
+          done
 
   create-release:
     name: Create draft release
+    needs: promotion
     runs-on: ubuntu-latest
     permissions:
       contents: write
