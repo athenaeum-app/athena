@@ -27,6 +27,9 @@ jobs:
     needs: checks
     runs-on: ubuntu-latest
     environment: stable
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - name: Refuse publication without a configured Stable reviewer
