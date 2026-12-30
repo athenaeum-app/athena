@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show, type Component } from 'solid-js'
 import { type Canvas, type CanvasNode } from '../api'
 import { useUI } from '../ui'
-import { canvasStyle, connectionOf, frameOf, framesOf, layouts, perimeter, type Connection, type Layout } from '../canvasGeometry'
+import { canvasStyle, frameOf, framesOf, layouts, perimeter, type Connection, type Layout } from '../canvasGeometry'
 import { canvasTitles, downloadCanvas, exportFormats, nodeTitle } from '../canvasExport'
 import { boardBounds } from './CanvasThumbnail'
 import { PickerDialog } from './Modal'
@@ -97,18 +97,27 @@ export const CanvasTools: Component<{
 
 export const ConnectionEditor: Component<{
     connection: Connection
+    onChange: (value: Connection) => void
     onSave: (value: Connection) => void
     onClose: () => void
     onRemove: () => void
 }> = props => {
-    const [draft, setDraft] = createSignal(props.connection)
-    const patch = (change: Partial<Connection>) => setDraft(previous => ({ ...previous, ...change }))
+    const draft = () => props.connection
+    const patch = (change: Partial<Connection>) => props.onChange({ ...draft(), ...change })
     return (
         <PickerDialog title="Edit connection" onClose={props.onClose}>
             <form class="text-main flex flex-col gap-3 text-sm" onSubmit={event => {
                 event.preventDefault()
                 props.onSave({ ...draft(), label: draft().label.trim() })
             }}>
+                {/* The dialog can cover the connection being edited, especially
+                    on a phone. Draw the same line here at a readable scale. */}
+                <svg role="img" aria-label="Connection preview" viewBox="0 0 360 74"
+                    class="bg-element border-element-accent w-full rounded-lg border">
+                    <rect x="10" y="30" width="30" height="28" rx="6" fill="var(--color-sub)" opacity="0.5" />
+                    <rect x="320" y="30" width="30" height="28" rx="6" fill="var(--color-sub)" opacity="0.5" />
+                    <CanvasLine connection={draft()} from={{ x: 10, y: 30, w: 30, h: 28 }} to={{ x: 320, y: 30, w: 30, h: 28 }} />
+                </svg>
                 <label>Label
                     <input class={input} maxlength={64} list="canvas-relations" placeholder="How are these connected?"
                         value={draft().label} onInput={event => patch({ label: event.currentTarget.value })} />
@@ -134,13 +143,13 @@ export const ConnectionEditor: Component<{
 }
 
 export const CanvasLine: Component<{
-    id: string
-    from: CanvasNode
-    to: CanvasNode
-    highlighted: boolean
+    connection: Connection
+    from: Pick<CanvasNode, 'x' | 'y' | 'w' | 'h'>
+    to: Pick<CanvasNode, 'x' | 'y' | 'w' | 'h'>
+    highlighted?: boolean
     onEdit?: () => void
 }> = props => {
-    const style = createMemo(() => connectionOf(props.from, props.id))
+    const style = () => props.connection
     const start = createMemo(() => perimeter(props.from, props.to))
     const end = createMemo(() => perimeter(props.to, props.from))
     return (

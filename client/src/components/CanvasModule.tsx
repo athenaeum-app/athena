@@ -189,7 +189,7 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
     const [collapsed, setCollapsed] = createSignal(new Set<string>())
     const [toolsOpen, setToolsOpen] = createSignal(false)
     const [mapOpen, setMapOpen] = createSignal(false)
-    const [editingEdge, setEditingEdge] = createSignal<CanvasEdge>()
+    const [editingEdge, setEditingEdge] = createSignal<{ edge: CanvasEdge; draft: Connection }>()
     const [surfaceSize, setSurfaceSize] = createSignal({ width: 0, height: 0 })
     const [arranging, setArranging] = createSignal(false)
     const neighbours = createMemo(() => {
@@ -1264,13 +1264,12 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                             w: surfaceSize().width / scale(), h: surfaceSize().height / scale(),
                                         }} />
                                     </Show>
-                                    <Show when={editingEdge()}>{edge =>
-                                        <Show when={nodeById(edge().from_node)}>{source =>
-                                            <ConnectionEditor connection={connectionOf(source(), edge().id)}
-                                                onClose={() => setEditingEdge(undefined)}
-                                                onSave={value => styleConnection(edge(), value)}
-                                                onRemove={() => { void removeEdge(edge()); setEditingEdge(undefined) }} />
-                                        }</Show>
+                                    <Show when={editingEdge()}>{edit =>
+                                        <ConnectionEditor connection={edit().draft}
+                                            onChange={draft => setEditingEdge({ edge: edit().edge, draft })}
+                                            onClose={() => setEditingEdge(undefined)}
+                                            onSave={value => styleConnection(edit().edge, value)}
+                                            onRemove={() => { void removeEdge(edit().edge); setEditingEdge(undefined) }} />
                                     }</Show>
                                     <div
                                         ref={measureSurface}
@@ -1339,11 +1338,13 @@ export const CanvasModule: Component<CanvasModuleProps> = (props) => {
                                                     {edge => {
                                                         const source = () => nodeById(edge.from_node)
                                                         const destination = () => nodeById(edge.to_node)
+                                                        const editing = createMemo(() => editingEdge()?.edge.id === edge.id)
                                                         return (
                                                             <Show when={visible(source()) && visible(destination())}>
-                                                                <CanvasLine id={edge.id} from={source()!} to={destination()!}
-                                                                    highlighted={selection().includes(edge.from_node) || selection().includes(edge.to_node)}
-                                                                    onEdit={props.canManage ? () => !arranging() && setEditingEdge(edge) : undefined} />
+                                                                <CanvasLine from={source()!} to={destination()!}
+                                                                    connection={editing() ? editingEdge()!.draft : connectionOf(source()!, edge.id)}
+                                                                    highlighted={!editing() && (selection().includes(edge.from_node) || selection().includes(edge.to_node))}
+                                                                    onEdit={props.canManage ? () => !arranging() && setEditingEdge({ edge, draft: connectionOf(source()!, edge.id) }) : undefined} />
                                                             </Show>
                                                         )
                                                     }}
