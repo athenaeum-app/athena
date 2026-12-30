@@ -224,10 +224,10 @@ func SearchMoments(query string, archiveID *string, cursor *MomentCursor, limit 
 	return scanMoments(rows)
 }
 
-// UpdateMoment replaces title/content and the full set of tag IDs, and
+// UpdateMoment replaces the archive, title, content and full set of tag IDs, and
 // bumps updated_at. The returned moment reflects the new state so the API
 // layer can use updated_at for If-Match conflict detection.
-func UpdateMoment(id, title, content string, tagIDs []string) (*models.Moment, error) {
+func UpdateMoment(id, archiveID, title, content string, tagIDs []string) (*models.Moment, error) {
 	now := time.Now().UTC()
 
 	tx, err := db.DB.Begin()
@@ -237,8 +237,8 @@ func UpdateMoment(id, title, content string, tagIDs []string) (*models.Moment, e
 	defer tx.Rollback()
 
 	res, err := tx.Exec(
-		`UPDATE moments SET title = ?, content = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
-		title, content, now, id,
+		`UPDATE moments SET archive_id = ?, title = ?, content = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`,
+		archiveID, title, content, now, id,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("update moment %s: %w", id, err)

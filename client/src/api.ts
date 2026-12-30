@@ -136,11 +136,11 @@ export const api = {
 
     getMoment: (id: string) => request<Moment>(`/api/v1/moments/${id}`),
 
-    updateMoment: (id: string, title: string, content: string, tag_ids: string[], ifMatch?: string) =>
+    updateMoment: (id: string, archive_id: string, title: string, content: string, tag_ids: string[], ifMatch?: string) =>
         request<Moment>(`/api/v1/moments/${id}`, {
             method: 'PATCH',
             headers: ifMatch ? { 'If-Match': ifMatch } : {},
-            body: JSON.stringify({ title, content, tag_ids }),
+            body: JSON.stringify({ archive_id, title, content, tag_ids }),
         }),
 
     deleteMoment: (id: string) => request(`/api/v1/moments/${id}`, { method: 'DELETE' }),

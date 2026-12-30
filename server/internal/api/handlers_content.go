@@ -315,9 +315,10 @@ func (s *Server) handleGetMoment(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateMomentRequest struct {
-	Title   *string  `json:"title,omitempty"`
-	Content *string  `json:"content,omitempty"`
-	TagIDs  []string `json:"tag_ids,omitempty"`
+	ArchiveID *string  `json:"archive_id,omitempty"`
+	Title     *string  `json:"title,omitempty"`
+	Content   *string  `json:"content,omitempty"`
+	TagIDs    []string `json:"tag_ids,omitempty"`
 }
 
 func (s *Server) handleUpdateMoment(w http.ResponseWriter, r *http.Request) {
@@ -354,6 +355,19 @@ func (s *Server) handleUpdateMoment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	archiveID := moment.ArchiveID
+	if req.ArchiveID != nil && *req.ArchiveID != archiveID {
+		archive, err := domain.GetArchive(*req.ArchiveID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to look up archive")
+			return
+		}
+		if archive == nil {
+			writeError(w, http.StatusBadRequest, "destination archive does not exist")
+			return
+		}
+		archiveID = archive.ID
+	}
 	title := moment.Title
 	if req.Title != nil {
 		title = *req.Title
@@ -367,7 +381,7 @@ func (s *Server) handleUpdateMoment(w http.ResponseWriter, r *http.Request) {
 		tagIDs = req.TagIDs
 	}
 
-	updated, err := domain.UpdateMoment(id, title, content, tagIDs)
+	updated, err := domain.UpdateMoment(id, archiveID, title, content, tagIDs)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update moment")
 		return

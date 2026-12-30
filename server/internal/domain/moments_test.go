@@ -100,7 +100,7 @@ func TestUpdateMoment_ReplacesTagsAndBumpsUpdatedAt(t *testing.T) {
 	m, _ := CreateMoment(a.ID, "", "Title", "Body", []string{t1.ID})
 
 	time.Sleep(2 * time.Millisecond) // ensure updated_at advances
-	updated, err := UpdateMoment(m.ID, "New Title", "New Body", []string{t2.ID})
+	updated, err := UpdateMoment(m.ID, a.ID, "New Title", "New Body", []string{t2.ID})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -120,7 +120,7 @@ func TestUpdateMoment_ReplacesTagsAndBumpsUpdatedAt(t *testing.T) {
 
 func TestUpdateMoment_Missing(t *testing.T) {
 	setupDB(t)
-	got, err := UpdateMoment("missing", "t", "c", nil)
+	got, err := UpdateMoment("missing", "archive", "t", "c", nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

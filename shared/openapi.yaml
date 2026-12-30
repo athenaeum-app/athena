@@ -303,6 +303,9 @@ components:
     UpdateMomentRequest:
       type: object
       properties:
+        archive_id:
+          type: string
+          description: Destination Archive ID. Omit to keep the current Archive.
         title:
           type: string
           nullable: true

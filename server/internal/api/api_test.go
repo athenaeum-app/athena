@@ -241,6 +241,32 @@ func TestMomentLifecycle(t *testing.T) {
 	if updated["title"] != "Edited entry" {
 		t.Errorf("title not updated: %v", updated["title"])
 	}
+	if updated["archive_id"] != archiveID {
+		t.Fatalf("title edit changed archive: %v", updated)
+	}
+
+	path := "/api/v1/moments/" + momentID
+	status, _ = env.do(t, "PATCH", path, map[string]any{"archive_id": "missing", "title": "Rejected"})
+	if status != http.StatusBadRequest {
+		t.Fatalf("missing destination: status %d", status)
+	}
+	status, destination := env.do(t, "POST", "/api/v1/archives", map[string]any{"name": "Memoir"})
+	if status != http.StatusCreated {
+		t.Fatalf("create destination: %d %v", status, destination)
+	}
+	status, moved := env.do(t, "PATCH", path, map[string]any{"archive_id": destination["id"]})
+	if status != http.StatusOK || moved["archive_id"] != destination["id"] || moved["title"] != "Edited entry" {
+		t.Fatalf("move moment: %d %v", status, moved)
+	}
+	status, list = env.doList(t, "GET", "/api/v1/moments?archive="+archiveID)
+	if status != http.StatusOK || len(list) != 0 {
+		t.Fatalf("old archive after move: %d %v", status, list)
+	}
+	archiveID = destination["id"].(string)
+	status, list = env.doList(t, "GET", "/api/v1/moments?archive="+archiveID)
+	if status != http.StatusOK || len(list) != 1 || list[0]["id"] != momentID {
+		t.Fatalf("new archive after move: %d %v", status, list)
+	}
 
 	// Delete it (soft delete).
 	status, _ = env.do(t, "DELETE", "/api/v1/moments/"+momentID, nil)

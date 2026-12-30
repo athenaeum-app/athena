@@ -597,8 +597,9 @@ export const App: Component = () => {
     }
 
     const handleSaveMoment = async (title: string, content: string, tagIds: string[], archiveId: string) => {
-        if (editingMoment()) {
-            await api.updateMoment(editingMoment()!.id, title, content, tagIds, editingMoment()!.updated_at)
+        const moment = editingMoment()
+        if (moment) {
+            await api.updateMoment(moment.id, archiveId, title, content, tagIds, moment.updated_at)
         } else {
             const created = await api.createMoment(archiveId, title, content, tagIds)
             const link = pendingLink()
