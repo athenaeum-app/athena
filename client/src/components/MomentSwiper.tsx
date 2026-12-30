@@ -1,4 +1,4 @@
-import { For, createEffect, createSignal, onCleanup, onMount, type Component, type JSX } from 'solid-js'
+import { For, createEffect, createMemo, createSignal, onCleanup, type Component, type JSX } from 'solid-js'
 import type { Moment } from '../api'
 
 interface MomentSwiperProps {
@@ -24,40 +24,26 @@ export const MomentSwiper: Component<MomentSwiperProps> = (props) => {
     const [index, setIndex] = createSignal(0)
     let stageRef: HTMLDivElement | undefined
     let trackRef: HTMLDivElement | undefined
-    let slotRefs: HTMLDivElement[] = []
     let requestedMoreAt = -1
 
     const clampIndex = (i: number) => Math.max(0, Math.min(props.moments.length - 1, i))
+    // Two neighbours each way cover the one-card transition and the next
+    // peek. Keeping their absolute positions lets the same elements glide
+    // across a window boundary without rebuilding their Markdown.
+    const first = () => Math.max(0, index() - 2)
+    const windowed = createMemo(() => props.moments.slice(first(), index() + 3))
 
     const layout = (dragPx = 0, animate = true) => {
-        const stage = stageRef,
-            track = trackRef
-        if (!stage || !track) return
-        const stageW = stage.clientWidth
-        const slotW = Math.round(stageW * 0.86)
-        slotRefs.forEach((s) => {
-            if (!s) return
-            s.style.width = `${slotW}px`
-            s.style.flex = `0 0 ${slotW}px`
-        })
-        const centerGap = (stageW - slotW) / 2
+        const track = trackRef
+        if (!track) return
         track.style.transition = animate ? 'transform .28s cubic-bezier(.2,.8,.2,1)' : 'none'
-        track.style.transform = `translateX(${centerGap - index() * slotW + dragPx}px)`
+        track.style.transform = `translateX(calc(${-100 * index()}% + ${dragPx}px))`
     }
 
-    onMount(() => {
-        layout(0, false)
-        const onResize = () => layout(0, false)
-        window.addEventListener('resize', onResize)
-        onCleanup(() => window.removeEventListener('resize', onResize))
-    })
-
-    // New moments appended (infinite scroll) or the active index changed.
-    // Both need a re-measure/re-position pass.
     createEffect(() => {
-        index()
-        props.moments.length
-        layout(0, index() === clampIndex(index()) ? true : false)
+        const next = clampIndex(index())
+        if (next !== index()) setIndex(next)
+        if (!dragging) layout()
     })
 
     let startX = 0
@@ -75,6 +61,7 @@ export const MomentSwiper: Component<MomentSwiperProps> = (props) => {
             lpTimer = undefined
         }
     }
+    onCleanup(clearLongPress)
 
     const isInteractive = (el: HTMLElement | null) =>
         !!el?.closest('button, a, input, textarea, select, i.material-symbols-outlined')
@@ -146,9 +133,9 @@ export const MomentSwiper: Component<MomentSwiperProps> = (props) => {
         dragging = false
         if (locked === 'x') {
             const threshold = 60
-            if (dx < -threshold) setIndex((i) => clampIndex(i + 1))
-            else if (dx > threshold) setIndex((i) => clampIndex(i - 1))
-            else layout(0, true)
+            const next = clampIndex(index() + (dx < -threshold ? 1 : dx > threshold ? -1 : 0))
+            if (next === index()) layout()
+            else setIndex(next)
         } else if (locked === null && e.type === 'pointerup') {
             // A tap, not a drag, and not on an interactive control. Open
             // the active moment's full-text reader.
@@ -173,13 +160,13 @@ export const MomentSwiper: Component<MomentSwiperProps> = (props) => {
                 onPointerUp={endDrag}
                 onPointerCancel={endDrag}
             >
-                <div ref={trackRef} class="absolute left-0 top-0 flex h-full will-change-transform">
-                    <For each={props.moments}>
+                <div ref={trackRef} class="absolute left-[7%] top-0 h-full w-[86%] will-change-transform">
+                    <For each={windowed()}>
                         {(moment, i) => (
                             <div
-                                ref={(el) => (slotRefs[i()] = el)}
-                                class="flex h-full items-stretch px-1.5 transition-[opacity,transform] duration-150"
-                                classList={{ 'opacity-100': i() === index(), 'scale-[.94] opacity-50': i() !== index() }}
+                                style={{ left: `${(first() + i()) * 100}%` }}
+                                class="absolute top-0 flex h-full w-full items-stretch px-1.5 transition-[opacity,transform] duration-150"
+                                classList={{ 'opacity-100': first() + i() === index(), 'scale-[.94] opacity-50': first() + i() !== index() }}
                             >
                                 <div class="relative max-h-full w-full overflow-hidden rounded-xl">
                                     {props.card(moment)}

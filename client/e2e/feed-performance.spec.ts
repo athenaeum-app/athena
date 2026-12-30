@@ -38,3 +38,23 @@ test.describe('desktop Feed work', () => {
         await expect(cards.first().locator('pre .copy-btn')).toHaveCount(1)
     })
 })
+
+test.describe('touch Feed work', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+    test('swipes across a window boundary without mounting the whole page', async ({ page }) => {
+        await openLongFeed(page)
+        const previews = page.locator('.moment-preview')
+        await expect(previews).toHaveCount(3)
+        for (let index = 1; index <= 4; index++) {
+            await page.mouse.move(260, 390)
+            await page.mouse.down()
+            await page.mouse.move(90, 390, { steps: 6 })
+            await page.mouse.up()
+            await expect(page.getByText(`${index + 1} / 100`, { exact: true })).toBeVisible()
+            const current = page.getByRole('heading', { name: `Page item ${index}`, exact: true })
+            await expect(current).toBeInViewport({ ratio: 0.99 })
+        }
+        await expect(previews).toHaveCount(5)
+        await expect(previews.locator('pre')).toHaveCount(5)
+    })
+})
