@@ -117,7 +117,7 @@ test.describe('opening a canvas by reference', () => {
         await page.keyboard.press('Escape')
         await expect(surface(page)).toHaveCount(0)
 
-        await page.getByRole('button', { name: 'Canvas' }).first().click()
+        await page.getByRole('button', { name: 'Canvas', exact: true }).first().click()
         await expect(page.getByText('Select or create a canvas to begin.')).toBeVisible()
     })
 })

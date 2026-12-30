@@ -91,10 +91,7 @@ test.describe('settings tab row, mobile', () => {
         await signIn(page)
         await page.goto('/')
         await page.getByRole('button', { name: 'More' }).click()
-        // The sheet's rows carry both ligatures in the accessible name, so this
-        // one reads "settings Settings chevron_right", and a loose "Settings"
-        // would also match the Admin row's "admin_panel_settings".
-        await page.getByRole('button', { name: /^settings Settings/ }).click()
+        await page.getByRole('button', { name: 'Settings', exact: true }).click()
         await expect(tabRow(page)).toBeVisible()
 
         const panelBox = (await tabRow(page).locator('..').boundingBox())!
