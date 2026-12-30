@@ -21,6 +21,7 @@ import { copyText } from '../clipboard'
 // callers only supply embed click-through handlers and an optional close.
 
 interface ChatPanelProps {
+    initialMessageId?: string
     // Embed click-through (ADR-0015).
     onOpenMoment?: (id: string) => void
     onOpenTodo?: (id: string) => void
@@ -109,7 +110,7 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
     const auth = useAuth()
     const ui = useUI()
     const [messages, setMessages] = createSignal<ChatMessage[]>([])
-    const [loading, setLoading] = createSignal(false)
+    const [loading, setLoading] = createSignal(true)
     // Infinite scroll upward: whether older history remains, and whether a
     // page of it is currently loading.
     const [loadingOlder, setLoadingOlder] = createSignal(false)
@@ -544,6 +545,12 @@ export const ChatPanel: Component<ChatPanelProps> = (props) => {
         })
         setTimeout(() => setFlashId(current => current === id ? null : current), 2500)
     }
+
+    // The initial feed window would otherwise overwrite a backlink's
+    // history window if the request for the older message finished first.
+    createEffect(on(() => loading() ? undefined : props.initialMessageId, (id) => {
+        if (id) void jumpTo(id)
+    }))
 
     const jumpToResult = async (target: ChatMessage) => {
         closeSearch()

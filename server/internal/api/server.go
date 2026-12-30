@@ -134,6 +134,8 @@ func (s *Server) routes() {
 	s.mux.Handle("PATCH /api/v1/archives/{id}", auth.RequirePermission(permissions.ManageArchives)(http.HandlerFunc(s.handleUpdateArchive)))
 	s.mux.Handle("DELETE /api/v1/archives/{id}", auth.RequirePermission(permissions.ManageArchives)(http.HandlerFunc(s.handleDeleteArchive)))
 
+	s.mux.Handle("GET /api/v1/relationships", auth.RequireAuth(http.HandlerFunc(s.handleRelationships)))
+
 	// Moments
 	s.mux.Handle("GET /api/v1/moments", auth.RequirePermission(permissions.ViewMoments)(http.HandlerFunc(s.handleListMoments)))
 	s.mux.Handle("POST /api/v1/moments", auth.RequirePermission(permissions.CreateMoment)(http.HandlerFunc(s.handleCreateMoment)))
