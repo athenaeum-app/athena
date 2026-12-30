@@ -57,4 +57,22 @@ describe('Moment selection', () => {
         await pending
         expect(selection.selected().size).toBe(0)
     })
+
+    it('keeps Undo reachable outside the Feed until the last Tag changes are reverted', async () => {
+        const changes = [{ moment_id: 'a', tag_id: 'work', added: true }]
+        vi.spyOn(api, 'applyMomentTags').mockResolvedValue({ changes })
+        const undo = vi.spyOn(api, 'undoMomentTags').mockResolvedValue({ changes: [] })
+        const { selection, setQuery } = setup()
+        selection.dropHandlers(moments[0]).onDrop({
+            dataTransfer: { getData: () => 'work' },
+            preventDefault: vi.fn(),
+        } as unknown as DragEvent)
+        const status = await screen.findByRole('status', { name: 'Tag changes' })
+        expect(status.classList.contains('fixed')).toBe(true)
+        expect(selection.active()).toBe(false)
+        setQuery('a different filter')
+        screen.getByRole('button', { name: 'Undo' }).click()
+        expect(undo).toHaveBeenCalledWith(changes)
+        await waitFor(() => expect(document.body.contains(status)).toBe(false))
+    })
 })

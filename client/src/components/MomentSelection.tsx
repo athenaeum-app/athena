@@ -171,9 +171,9 @@ export function createMomentSelection(props: SelectionProps, visible: () => Sele
 
     const changedCount = createMemo(() => new Set(lastChanges().map(change => change.moment_id)).size)
     const Toolbar = () => (
-        <Show when={active() || changedCount()}>
-            <div class="sticky top-0 z-10 w-full bg-element-matte rounded-xl border border-element-accent p-2 text-xs font-semibold text-main">
-                <Show when={active()}>
+        <>
+            <Show when={active()}>
+                <div class="sticky top-0 z-10 w-full bg-element-matte rounded-xl border border-element-accent p-2 text-xs font-semibold text-main">
                     <div class="flex flex-wrap gap-1 items-center">
                         <span aria-live="polite" class="px-1">{selected().size} selected</span>
                         <button class={actionClass} disabled={busy()} onClick={selectAll}>Select all results</button>
@@ -190,16 +190,24 @@ export function createMomentSelection(props: SelectionProps, visible: () => Sele
                         <p class="px-1 pt-1 text-sub">{selected().size - editable().length} read-only Moments will skip Tag changes.</p>
                     </Show>
                     <Show when={panelOpen()}><TagPanel /></Show>
-                </Show>
-                <Show when={changedCount()}>
-                    <div class="flex items-center gap-2 px-1" role="status">
+                </div>
+            </Show>
+            {/* Selection closes before the Feed reloads. Keep Undo outside its
+                scroll container so a change below the fold stays reversible. */}
+            <Show when={changedCount()}>
+                <Portal>
+                    <div role="status" aria-label="Tag changes"
+                        class="fixed bottom-24 left-1/2 z-20 flex w-max max-w-[94vw] -translate-x-1/2 items-center gap-2 rounded-xl border border-highlight-strong bg-element-matte py-2 pr-2 pl-4 text-sm font-semibold text-main shadow-xl lg:bottom-6">
                         <span>Updated Tags on {changedCount()} {changedCount() === 1 ? 'Moment' : 'Moments'}.</span>
-                        <button class="ml-auto text-highlight-strongest p-1.5 cursor-pointer" disabled={busy()} onClick={undo}>Undo</button>
-                        <button class="material-symbols-outlined cursor-pointer" aria-label="Dismiss Tag changes" onClick={() => setLastChanges([])}>close</button>
+                        <button type="button" class="flex shrink-0 cursor-pointer items-center gap-1 rounded-lg bg-main px-3 py-2 font-bold text-element-matte hover:opacity-90 disabled:opacity-50" disabled={busy()} onClick={undo}>
+                            <span class="material-symbols-outlined" aria-hidden="true" style={{ color: 'inherit' }}>undo</span>
+                            Undo
+                        </button>
+                        <button type="button" class="material-symbols-outlined cursor-pointer p-1" aria-label="Dismiss Tag changes" disabled={busy()} onClick={() => setLastChanges([])}>close</button>
                     </div>
-                </Show>
-            </div>
-        </Show>
+                </Portal>
+            </Show>
+        </>
     )
 
     return { active, selected, toggle, start, cancel, send, dropHandlers, highlighted, Toolbar }
