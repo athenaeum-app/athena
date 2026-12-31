@@ -215,17 +215,36 @@ test.describe('hover reveals survive on a pointer', () => {
         // It goes back to offering the copy rather than staying on the report.
         await expect(btn).toHaveText('COPY', { timeout: 4000 })
     })
-
-    test('the delete control stays hidden until the row is hovered', async ({ page }) => {
-        await signIn(page)
-        await seedTodos(page)
-        await page.goto('/')
-        await page.getByRole('button', { name: 'Todos' }).first().click()
-
-        const target = deleteItem(page, 'Leave this one alone')
-        await expect(target).toHaveCSS('opacity', '0')
-
-        await target.hover()
-        await expect(target).toHaveCSS('opacity', '1')
-    })
 })
+
+for (const [device, viewport, hasTouch] of [
+    ['desktop', { width: 1440, height: 900 }, false],
+    ['mobile', { width: 390, height: 844 }, true],
+] as const) {
+    test.describe(device, () => {
+        test.use({ viewport, hasTouch })
+
+        test('Task actions stay visible and aligned with the first line', async ({ page }) => {
+            await signIn(page)
+            await seedTodos(page)
+            await page.goto('/')
+            if (hasTouch) await openModuleOnMobile(page, 'Todos')
+            else await page.getByRole('button', { name: 'Todos' }).first().click()
+
+            const target = deleteItem(page, 'Leave this one alone')
+            await expect(target).toHaveCSS('opacity', '1')
+            const row = page.locator('[data-task-id]').filter({ has: target })
+            await page.evaluate(() => document.fonts.ready)
+            const offsets = await row.evaluate((element) => {
+                const center = (node: Element) => {
+                    const box = node.getBoundingClientRect()
+                    return box.top + box.height / 2
+                }
+                const checkbox = center(element.querySelector('input[type=checkbox]')!)
+                return Array.from(element.querySelectorAll('button .material-symbols-outlined'), icon => center(icon) - checkbox)
+            })
+            expect(offsets).toHaveLength(3)
+            for (const offset of offsets) expect(Math.abs(offset)).toBeLessThanOrEqual(1)
+        })
+    })
+}

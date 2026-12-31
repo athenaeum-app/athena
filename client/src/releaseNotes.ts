@@ -16,6 +16,9 @@ const assetCleanupNotes = [
 // Keep notes short and conversational. Readers want to know what they can
 // do and what changed for them. Leave technical details in the commit history.
 export const RELEASE_NOTES: Record<string, string[]> = {
+    '2.40.2': [
+        'Connections, Details and Delete now line up beside the first line of each Task and subtask. The delete button stays visible without hovering.',
+    ],
     '2.40.1': [
         'Rename Tags everywhere, filter across your whole library, and use Select to edit Tags on multiple Moments with Undo.',
         'Open a Moment with the expand button, follow Connections, or send a selection to Canvas. Group nodes in Frames, preview connection edits and export your Canvas.',

@@ -1103,7 +1103,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                             the Material Symbols stylesheet is imported unlayered
                             and sets display on .material-symbols-outlined, which
                             outranks any layered Tailwind display utility. */}
-                        <span class="no-hover:hidden shrink-0">
+                        <span class="no-hover:hidden flex shrink-0">
                             <span
                                 draggable={true}
                                 onDragStart={(e) => {
@@ -1127,7 +1127,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                                 disabled={!props.onMoveLeft}
                                 title="Move list left"
                                 aria-label={`Move list ${props.list.title} left`}
-                                class="text-sub/60 hover:text-sub disabled:opacity-30"
+                                class="text-sub/60 hover:text-sub flex items-center disabled:opacity-30"
                             >
                                 <span class="material-symbols-outlined text-base">chevron_left</span>
                             </button>
@@ -1136,7 +1136,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                                 disabled={!props.onMoveRight}
                                 title="Move list right"
                                 aria-label={`Move list ${props.list.title} right`}
-                                class="text-sub/60 hover:text-sub disabled:opacity-30"
+                                class="text-sub/60 hover:text-sub flex items-center disabled:opacity-30"
                             >
                                 <span class="material-symbols-outlined text-base">chevron_right</span>
                             </button>
@@ -1163,7 +1163,7 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                             <button
                                 onClick={() => props.onReset?.()}
                                 title="Uncheck everything now"
-                                class="text-sub hover:text-main shrink-0 hover:cursor-pointer"
+                                class="text-sub hover:text-main flex shrink-0 items-center hover:cursor-pointer"
                             >
                                 <span class="material-symbols-outlined text-base">restart_alt</span>
                             </button>
@@ -1172,11 +1172,11 @@ const ListColumn: Component<ListColumnProps> = (props) => {
                             list's entries are the routine itself, and it clears
                             its own ticks without anything being thrown away. */}
                         <Show when={!isDaily()}>
-                            <button onClick={props.onCleanup} title="Clear completed tasks" class="text-sub hover:text-main shrink-0 hover:cursor-pointer">
+                            <button onClick={props.onCleanup} title="Clear completed tasks" class="text-sub hover:text-main flex shrink-0 items-center hover:cursor-pointer">
                                 <span class="material-symbols-outlined text-base">cleaning_services</span>
                             </button>
                         </Show>
-                        <button onClick={props.onDelete} title="Delete list" class="text-sub hover:text-danger shrink-0 hover:cursor-pointer">
+                        <button onClick={props.onDelete} title="Delete list" class="text-sub hover:text-danger flex shrink-0 items-center hover:cursor-pointer">
                             <span class="material-symbols-outlined text-base">delete</span>
                         </button>
                     </Show>
@@ -1420,13 +1420,13 @@ const ItemCard: Component<ItemCardProps> = (props) => {
     return (
         <div
             data-task-id={props.item.id}
-            class="group bg-element-matte border-element-accent flex flex-col gap-1.5 rounded-md border"
+            class="bg-element-matte border-element-accent flex flex-col gap-1.5 rounded-md border"
             classList={{ 'p-2': !props.subtask, 'p-1.5': props.subtask }}
             style={edgeColor() ? { 'border-left': `3px solid ${edgeColor()}` } : {}}
         >
             <div class="flex items-start gap-2">
                 <Show when={props.canDrag}>
-                    <span class="material-symbols-outlined text-sub/40 mt-0.5 cursor-grab text-sm" title="Drag to reorder">drag_indicator</span>
+                    <span class="material-symbols-outlined text-sub/40 cursor-grab text-sm" title="Drag to reorder">drag_indicator</span>
                 </Show>
                 <input type="checkbox" checked={props.item.done} disabled={!props.canManage} onChange={props.onToggle} class="mt-0.5 h-4 w-4 shrink-0" />
                 <Show
@@ -1460,39 +1460,38 @@ const ItemCard: Component<ItemCardProps> = (props) => {
                     />
                 </Show>
 
-                <ConnectionsButton kind="task" id={props.item.id} list_id={props.item.list_id} title={props.item.text} />
                 <Show when={props.subCount && props.subCount.total > 0}>
                     <span
-                        class="text-sub bg-element-accent mt-0.5 shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                        class="text-sub bg-element-accent shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"
                         classList={{ 'text-highlight': props.subCount!.done === props.subCount!.total }}
                         title="Subtasks complete"
                     >
                         {props.subCount!.done}/{props.subCount!.total}
                     </span>
                 </Show>
-                <Show when={props.canManage}>
-                    <button
-                        onClick={() => setDetail((v) => !v)}
-                        title="Details"
-                        aria-label={`Details ${props.item.text}`}
-                        class="text-sub hover:text-main shrink-0 hover:cursor-pointer"
-                        classList={{ 'text-highlight': detail() }}
-                    >
-                        <span class="material-symbols-outlined text-base">tune</span>
-                    </button>
-                    {/* Hover-revealed on a pointer, permanently visible on touch:
-                        this is the only route to deleting an item (the card has
-                        no long-press sheet), so hiding it behind hover left it
-                        unreachable on a phone. */}
-                    <button
-                        onClick={props.onRemove}
-                        title="Delete item"
-                        aria-label={`Delete item ${props.item.text}`}
-                        class="text-sub hover:text-danger shrink-0 opacity-0 transition-opacity group-hover:opacity-100 no-hover:opacity-100 hover:cursor-pointer"
-                    >
-                        <span class="material-symbols-outlined text-base">close</span>
-                    </button>
-                </Show>
+                {/* Keep the hit areas centered on the first line even when the Task wraps. */}
+                <div class="-my-1.5 -mr-1.5 flex shrink-0 items-center">
+                    <ConnectionsButton kind="task" id={props.item.id} list_id={props.item.list_id} title={props.item.text} />
+                    <Show when={props.canManage}>
+                        <button
+                            onClick={() => setDetail((v) => !v)}
+                            title="Details"
+                            aria-label={`Details ${props.item.text}`}
+                            class="text-sub hover:text-main flex size-8 items-center justify-center rounded-full hover:cursor-pointer hover:bg-element-accent"
+                            classList={{ 'text-highlight': detail() }}
+                        >
+                            <span class="material-symbols-outlined text-base">tune</span>
+                        </button>
+                        <button
+                            onClick={props.onRemove}
+                            title="Delete item"
+                            aria-label={`Delete item ${props.item.text}`}
+                            class="flex size-8 cursor-pointer items-center justify-center rounded-full hover:bg-danger/10"
+                        >
+                            <span class="material-symbols-outlined text-base opacity-70 hover:opacity-100">close</span>
+                        </button>
+                    </Show>
+                </div>
             </div>
 
             {/* Chips row: due / recurrence / linked moment. The first two are
